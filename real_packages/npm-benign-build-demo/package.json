@@ -1,0 +1,9 @@
+{
+  "name": "npm-benign-build-demo",
+  "version": "1.2.0",
+  "description": "Lightweight build utility for local frontend projects",
+  "scripts": {
+    "prepare": "husky install",
+    "postinstall": "node scripts/postinstall.js"
+  }
+}

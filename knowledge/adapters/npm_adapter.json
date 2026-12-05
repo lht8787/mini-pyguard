@@ -1,0 +1,49 @@
+{
+  "ecosystem": "npm",
+  "description": "NPM-specific behavioral adapter to distinguish legitimate build/lifecycle hooks from supply-chain attacks.",
+  "benign_hook_patterns": [
+    {
+      "regex": "^(?:npx\\s+)?husky(?:\\s+install)?\\b",
+      "label": "Husky Git hooks setup"
+    },
+    {
+      "regex": "^(?:npx\\s+)?node-gyp\\s+(?:rebuild|configure|build)\\b",
+      "label": "Native C++ addon compilation (node-gyp)"
+    },
+    {
+      "regex": "^(?:npx\\s+)?(?:prebuild-install|node-pre-gyp)\\b",
+      "label": "Prebuilt native binary loader"
+    },
+    {
+      "regex": "^(?:npx\\s+)?(?:tsc|esbuild|rollup|webpack|vite\\s+build)\\b",
+      "label": "Standard JS/TS transpilation or bundling"
+    },
+    {
+      "regex": "^(?:npx\\s+)?(?:patch-package|prisma\\s+generate|opencollective(?:-postinstall)?)\\b",
+      "label": "Standard NPM package tooling"
+    }
+  ],
+  "malicious_hook_patterns": [
+    {
+      "regex": "(?:curl|wget)\\s+[^|]+\\|\\s*(?:sh|bash|node|python)",
+      "label": "Remote payload download-and-execute in lifecycle hook"
+    },
+    {
+      "regex": "node\\s+-e\\s+['\"].*(?:child_process|http|https|net\\.connect|\\.npmrc|process\\.env)",
+      "label": "Inline obfuscated Node.js execution in lifecycle hook"
+    },
+    {
+      "regex": "(?:base64\\s+(?:-d|--decode)|powershell\\s+.*-enc|/dev/tcp/)",
+      "label": "Encoded shell or reverse shell in lifecycle hook"
+    },
+    {
+      "regex": "(?:\\.npmrc|\\.ssh|id_rsa|/etc/passwd).*?(?:curl|wget|nc|http)",
+      "label": "Direct credential file exfiltration in lifecycle hook"
+    }
+  ],
+  "rag_distinction_rules": [
+    "NPM ADAPTER RULE (Benign Env & Local Build): Reading standard Node.js runtime variables (NODE_ENV, CI, DEBUG, npm_lifecycle_event, npm_package_version) or reading local package.json/tsconfig.json during postinstall/prepare is a standard BENIGN build practice.",
+    "NPM ADAPTER RULE (Malicious Credential Theft): Reading sensitive NPM/cloud credentials (NPM_TOKEN, GITHUB_TOKEN, AWS_SECRET_ACCESS_KEY, ~/.npmrc) or running OS reconnaissance (whoami, hostname, uname via child_process) and sending them to an external URL is MALICIOUS.",
+    "NPM ADAPTER RULE (Lifecycle Hook Intent): Having a 'postinstall' or 'prepare' hook alone is NOT malicious; judge by whether the invoked script performs legitimate local setup/build tasks or covert external data exfiltration."
+  ]
+}

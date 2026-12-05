@@ -1,0 +1,13 @@
+# Bảo mật & Môi trường
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# File backup & rác tạm
+*.backup.json
+*.backup.py
+*.tar.gz
+.DS_Store
+Thumbs.db

@@ -1,0 +1,14 @@
+{
+  "sensitive_env_credential": "Sensitive environment variables such as API_TOKEN, AWS_SECRET_KEY, PASSWORD, or auth tokens.",
+  "config_env_variable": "Non-sensitive runtime configuration variables such as APP_REGION, PORT_CMFY, ENV, or LOG_LEVEL.",
+  "sensitive_system_file": "Sensitive OS or credential files such as /etc/passwd, ~/.ssh/id_rsa, or .env files.",
+  "local_app_file": "Normal local project or configuration files such as settings.ini, README.md, or user documents.",
+  "external_endpoint_url": "External remote server, webhook, or third-party collection URL (e.g., webhook.site, external domains).",
+  "local_service_url": "Localhost or internal loopback service endpoint (e.g., localhost, 127.0.0.1).",
+  "network_request_object": "An HTTP request object prepared in memory before transmission.",
+  "encoded_data_payload": "Serialized, URL-encoded, or Base64-encoded data payload.",
+  "application_data": "Normal application data such as user feedback, image bytes, or standard query parameters.",
+  "remote_tcp_socket": "An outbound TCP socket connected to a remote IP address and port.",
+  "system_shell_process": "An OS command interpreter or shell process such as /bin/sh, bash, or cmd.exe.",
+  "unknown_object": "Target object that cannot be clearly classified from the available context."
+}

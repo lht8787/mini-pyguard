@@ -1,0 +1,79 @@
+{
+  "package_name": "npm-benign-build-demo",
+  "ecosystem": "npm",
+  "analysis_timestamp": "2026-12-05T14:40:25",
+  "readme_present": true,
+  "npm_install_hooks": {
+    "prepare": "husky install",
+    "postinstall": "node scripts/postinstall.js"
+  },
+  "ecosystem_adapter_audit": {
+    "adapter_applied": "npm",
+    "verdict": "CLEAN",
+    "hooks": [
+      {
+        "hook": "prepare",
+        "command": "husky install",
+        "classification": "BENIGN_BUILD_HOOK",
+        "reason": "Husky Git hooks setup"
+      },
+      {
+        "hook": "postinstall",
+        "command": "node scripts/postinstall.js",
+        "classification": "NEEDS_CODE_REVIEW",
+        "reason": "Custom script execution; defer verdict to JS behavioral + RAG analysis."
+      }
+    ]
+  },
+  "supply_chain_audit": {
+    "total_findings": 0,
+    "high_severity_count": 0,
+    "medium_severity_count": 0,
+    "supply_chain_verdict": "CLEAN",
+    "findings": []
+  },
+  "prompt_injection_audit": {
+    "detected": false,
+    "total_attempts": 0,
+    "findings": []
+  },
+  "total_files_analyzed": 1,
+  "cross_file_analysis": [],
+  "package_verdict": "BENIGN",
+  "file_results": [
+    {
+      "file": "scripts\\postinstall.js",
+      "triples": [
+        {
+          "line": 5,
+          "operation": "process.env",
+          "triple": [
+            "get_env_var",
+            "config_env_variable",
+            "config_retrieval"
+          ]
+        },
+        {
+          "line": 6,
+          "operation": "fs.readFileSync",
+          "triple": [
+            "basic_file_reading",
+            "local_app_file",
+            "local_file_access"
+          ]
+        }
+      ],
+      "sequence": [
+        "get_env_var",
+        "basic_file_reading"
+      ],
+      "matched_patterns": [
+        "standalone_file_reading"
+      ],
+      "verdict": "BENIGN",
+      "confidence": 0.95,
+      "decision_path": "Deterministic Benign / No Suspicious Subsequence",
+      "reasoning": "The extracted action sequence only matches benign operational patterns without suspicious data exfiltration or execution flows."
+    }
+  ]
+}

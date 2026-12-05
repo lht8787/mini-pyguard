@@ -1,0 +1,61 @@
+{
+  "total_benign_sequences": 11,
+  "total_malicious_sequences": 7,
+  "raw_deterministic_count": 47,
+  "raw_justifiable_count": 2,
+  "optimized_pattern_count": 6,
+  "coverage_percent": 100.0,
+  "optimized_patterns": [
+    {
+      "sequence": [
+        "get_env_var"
+      ],
+      "pattern_type": "deterministic",
+      "classification": "benign_only",
+      "support_level": 1
+    },
+    {
+      "sequence": [
+        "send_http_post"
+      ],
+      "pattern_type": "deterministic",
+      "classification": "benign_only",
+      "support_level": 1
+    },
+    {
+      "sequence": [
+        "basic_file_reading"
+      ],
+      "pattern_type": "justifiable",
+      "classification": "benign_dominant",
+      "bias_ratio": 1.0,
+      "support_level": 1
+    },
+    {
+      "sequence": [
+        "build_http_request"
+      ],
+      "pattern_type": "deterministic",
+      "classification": "benign_only",
+      "support_level": 1
+    },
+    {
+      "sequence": [
+        "establish_tcp_connection"
+      ],
+      "pattern_type": "deterministic",
+      "classification": "malicious_only",
+      "support_level": 2
+    },
+    {
+      "sequence": [
+        "encode_url_parameters"
+      ],
+      "pattern_type": "justifiable",
+      "classification": "benign_dominant",
+      "bias_ratio": 1.0,
+      "support_level": 1
+    }
+  ],
+  "learned_cases_included": 5
+}

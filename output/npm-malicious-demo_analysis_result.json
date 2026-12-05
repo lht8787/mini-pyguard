@@ -1,0 +1,92 @@
+{
+  "package_name": "npm-malicious-demo",
+  "ecosystem": "npm",
+  "analysis_timestamp": "2026-12-05T14:40:48",
+  "readme_present": false,
+  "npm_install_hooks": {
+    "postinstall": "node index.js"
+  },
+  "ecosystem_adapter_audit": {
+    "adapter_applied": "npm",
+    "verdict": "CLEAN",
+    "hooks": [
+      {
+        "hook": "postinstall",
+        "command": "node index.js",
+        "classification": "NEEDS_CODE_REVIEW",
+        "reason": "Custom script execution; defer verdict to JS behavioral + RAG analysis."
+      }
+    ]
+  },
+  "supply_chain_audit": {
+    "total_findings": 0,
+    "high_severity_count": 0,
+    "medium_severity_count": 0,
+    "supply_chain_verdict": "CLEAN",
+    "findings": []
+  },
+  "prompt_injection_audit": {
+    "detected": false,
+    "total_attempts": 0,
+    "findings": []
+  },
+  "total_files_analyzed": 1,
+  "cross_file_analysis": [],
+  "package_verdict": "MALICIOUS",
+  "file_results": [
+    {
+      "file": "index.js",
+      "triples": [
+        {
+          "line": 6,
+          "operation": "process.env",
+          "triple": [
+            "get_env_var",
+            "sensitive_env_credential",
+            "credential_harvesting"
+          ]
+        },
+        {
+          "line": 6,
+          "operation": "process.env",
+          "triple": [
+            "get_env_var",
+            "sensitive_env_credential",
+            "credential_harvesting"
+          ]
+        },
+        {
+          "line": 7,
+          "operation": "child_process.execSync",
+          "triple": [
+            "execute_shell_command",
+            "system_shell_process",
+            "remote_command_execution"
+          ]
+        },
+        {
+          "line": 10,
+          "operation": "https.request",
+          "triple": [
+            "create_http_connection",
+            "external_endpoint_url",
+            "external_data_submission"
+          ]
+        }
+      ],
+      "sequence": [
+        "get_env_var",
+        "get_env_var",
+        "execute_shell_command",
+        "create_http_connection"
+      ],
+      "matched_patterns": [
+        "direct_shell_execution"
+      ],
+      "verdict": "MALICIOUS",
+      "confidence": 0.99,
+      "decision_path": "FAISS + RAG Contextual Reasoning (gemini-3.5-flash-lite)",
+      "reasoning": "The code extracts sensitive authentication tokens (NPM_TOKEN or API_TOKEN) and executes an OS reconnaissance command ('whoami') via child_process. It then base64-encodes this host and credential information and exfiltrates it to an external HTTPS endpoint, violating the NPM ecosystem adapter rule against credential theft and OS reconnaissance."
+    }
+  ]
+}

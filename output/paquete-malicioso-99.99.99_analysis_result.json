@@ -1,0 +1,105 @@
+{
+  "package_name": "paquete-malicioso-99.99.99",
+  "ecosystem": "pypi",
+  "analysis_timestamp": "2026-12-05T13:54:41",
+  "readme_present": true,
+  "npm_install_hooks": {},
+  "total_files_analyzed": 1,
+  "package_verdict": "MALICIOUS",
+  "file_results": [
+    {
+      "file": "setup.py",
+      "triples": [
+        {
+          "line": 14,
+          "operation": "open",
+          "triple": [
+            "basic_file_reading",
+            "local_app_file",
+            "local_file_access"
+          ]
+        },
+        {
+          "line": 15,
+          "operation": "f.read",
+          "triple": [
+            "basic_file_reading",
+            "sensitive_system_file",
+            "sensitive_file_access"
+          ]
+        },
+        {
+          "line": 21,
+          "operation": "platform.release",
+          "triple": [
+            "get_os_info",
+            "unknown_object",
+            "general_operation"
+          ]
+        },
+        {
+          "line": 21,
+          "operation": "platform.system",
+          "triple": [
+            "get_os_info",
+            "unknown_object",
+            "general_operation"
+          ]
+        },
+        {
+          "line": 21,
+          "operation": "platform.version",
+          "triple": [
+            "get_os_info",
+            "unknown_object",
+            "general_operation"
+          ]
+        },
+        {
+          "line": 21,
+          "operation": "platform.platform",
+          "triple": [
+            "get_os_info",
+            "application_data",
+            "general_operation"
+          ]
+        },
+        {
+          "line": 21,
+          "operation": "psutil.net_if_addrs",
+          "triple": [
+            "get_os_info",
+            "application_data",
+            "general_operation"
+          ]
+        },
+        {
+          "line": 23,
+          "operation": "socket.socket",
+          "triple": [
+            "establish_tcp_connection",
+            "remote_tcp_socket",
+            "data_exfiltration"
+          ]
+        }
+      ],
+      "sequence": [
+        "basic_file_reading",
+        "basic_file_reading",
+        "get_os_info",
+        "get_os_info",
+        "get_os_info",
+        "get_os_info",
+        "get_os_info",
+        "establish_tcp_connection"
+      ],
+      "matched_patterns": [
+        "standalone_file_reading"
+      ],
+      "verdict": "MALICIOUS",
+      "confidence": 0.99,
+      "decision_path": "FAISS + RAG Contextual Reasoning (gemini-3.5-flash-lite)",
+      "reasoning": "The setup.py script hooks into the install-time mechanism via PostInstallCommand to automatically execute code that gathers system uptime, OS details, and network interfaces via psutil, and immediately transmits this sensitive host reconnaissance data to a hardcoded external IP address (134.209.85.64) over a raw TCP socket."
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+[
+  {
+    "case_id": "paquete-malicioso-99.99.99::setup.py",
+    "package": "paquete-malicioso-99.99.99",
+    "file": "paquete-malicioso-99.99.99/setup.py",
+    "ecosystem": "pypi",
+    "label": "MALICIOUS",
+    "sequence": [
+      "basic_file_reading",
+      "basic_file_reading",
+      "get_os_info",
+      "get_os_info",
+      "get_os_info",
+      "get_os_info",
+      "get_os_info",
+      "establish_tcp_connection"
+    ],
+    "code_summary": "# Learned Package: paquete-malicioso-99.99.99 (pypi) | File: setup.py\n# Reasoning: The setup.py script hooks into the install-time mechanism via PostInstallCommand to automatically execute code that gathers system uptime, OS details, and network interfaces via psutil, and immediately transmits this sensitive host reconnaissance data to a hardcoded external IP address (134.209.85.64) over a raw TCP socket.\n# line 14: open -> ['basic_file_reading', 'local_app_file', 'local_file_access']\n# line 15: f.read -> ['basic_file_reading', 'sensitive_system_file', 'sensitive_file_access']\n# line 21: platform.release -> ['get_os_info', 'unknown_object', 'general_operation']\n# line 21: platform.system -> ['get_os_info', 'unknown_object', 'general_operation']\n# line 21: platform.version -> ['get_os_info', 'unknown_object', 'general_operation']\n# line 21: platform.platform -> ['get_os_info', 'application_data', 'general_operation']\n# line 21: psutil.net_if_addrs -> ['get_os_info', 'application_data', 'general_operation']\n# line 23: socket.socket -> ['establish_tcp_connection', 'remote_tcp_socket', 'data_exfiltration']",
+    "learned_at": "2026-12-05T14:47:53"
+  },
+  {
+    "case_id": "split-payload-demo::collector.py",
+    "package": "split-payload-demo",
+    "file": "split-payload-demo/collector.py",
+    "ecosystem": "pypi",
+    "label": "BENIGN",
+    "sequence": [
+      "get_env_var"
+    ],
+    "code_summary": "# Learned Package: split-payload-demo (pypi) | File: collector.py\n# Reasoning: The extracted action sequence only matches benign operational patterns without suspicious data exfiltration or execution flows.\n# line 4: os.getenv -> ['get_env_var', 'sensitive_env_credential', 'credential_harvesting']",
+    "learned_at": "2026-12-05T14:48:16"
+  },
+  {
+    "case_id": "split-payload-demo::exfil.py",
+    "package": "split-payload-demo",
+    "file": "split-payload-demo/exfil.py",
+    "ecosystem": "pypi",
+    "label": "BENIGN",
+    "sequence": [
+      "send_http_post"
+    ],
+    "code_summary": "# Learned Package: split-payload-demo (pypi) | File: exfil.py\n# Reasoning: The extracted action sequence only matches benign operational patterns without suspicious data exfiltration or execution flows.\n# line 4: requests.post -> ['send_http_post', 'external_endpoint_url', 'external_data_submission']",
+    "learned_at": "2026-12-05T14:48:16"
+  },
+  {
+    "case_id": "split-payload-demo::transformer.py",
+    "package": "split-payload-demo",
+    "file": "split-payload-demo/transformer.py",
+    "ecosystem": "pypi",
+    "label": "BENIGN",
+    "sequence": [
+      "encode_url_parameters"
+    ],
+    "code_summary": "# Learned Package: split-payload-demo (pypi) | File: transformer.py\n# Reasoning: The extracted action sequence only matches benign operational patterns without suspicious data exfiltration or execution flows.\n# line 4: urllib.parse.urlencode -> ['encode_url_parameters', 'encoded_data_payload', 'data_encoding_transformation']",
+    "learned_at": "2026-12-05T14:48:16"
+  },
+  {
+    "case_id": "split-payload-demo::cross_file_1",
+    "package": "split-payload-demo",
+    "file": "split-payload-demo/[cross-file:setup.py]",
+    "ecosystem": "pypi",
+    "label": "MALICIOUS",
+    "sequence": [
+      "get_env_var",
+      "encode_url_parameters",
+      "send_http_post"
+    ],
+    "code_summary": "# Cross-file Flow (split-payload-demo): setup.py -> collector.py:get_secret() ; setup.py -> transformer.py:pack_data() ; setup.py -> exfil.py:send_out()\n# Reasoning: The code extracts a sensitive credential (`API_TOKEN`) using `os.getenv`, encodes it, and exfiltrates it via an HTTP POST request to an external domain (`https://example.invalid/collect`) during the installation phase (`setup.py`). According to the distinction rules, reading sensitive secrets and exfiltrating them via HTTP POST constitutes malicious credential harvesting.\n# Sequence: get_env_var -> encode_url_parameters -> send_http_post",
+    "learned_at": "2026-12-05T14:48:16"
+  }
+]

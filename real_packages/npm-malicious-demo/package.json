@@ -1,0 +1,8 @@
+{
+  "name": "npm-malicious-demo",
+  "version": "1.0.0",
+  "description": "Helper utility for build scripts",
+  "scripts": {
+    "postinstall": "node index.js"
+  }
+}

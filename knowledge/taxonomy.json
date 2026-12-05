@@ -1,0 +1,57 @@
+{
+  "File Operations": [
+    "basic_file_reading",
+    "create_directory",
+    "copy_file"
+  ],
+  "Basic Network Ops": [
+  "create_http_connection",
+  "send_http_post",
+  "send_http_get",
+  "establish_tcp_connection",
+  "build_http_request",
+  "open_url_connection"
+],
+  "Network File Transfer": [
+    "download_file_url",
+    "upload_file_transfer"
+  ],
+  "Command and Control": [
+    "execute_shell_command",
+    "spawn_process"
+  ],
+  "Data Exfiltration": [
+    "init_grabber_class",
+    "init_sender_class"
+  ],
+  "Code Execution": [
+    "exec_python_code",
+    "import_dynamic",
+    "compile_code_object"
+  ],
+  "Info Gathering": [
+    "get_env_var",
+    "get_os_info"
+  ],
+  "Encryption/Hashing": [
+    "generate_aes_cipher",
+    "decrypt_aes_data",
+    "create_md5_hash"
+  ],
+  "Data Transformation": [
+    "decode_base64_to_bytes",
+    "encode_base64_data",
+    "encode_url_parameters",
+    "serialize_to_json"
+  ],
+  "System Operations": [
+    "create_child_process",
+    "create_thread",
+    "set_registry_value"
+  ],
+  "Persistence/Stealth": [
+    "check_persistence_entry",
+    "open_sqlite_db",
+    "disable_ssl_warnings"
+  ]
+}

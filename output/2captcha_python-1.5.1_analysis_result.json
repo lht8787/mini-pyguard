@@ -1,0 +1,182 @@
+{
+  "package_name": "2captcha_python-1.5.1",
+  "ecosystem": "pypi",
+  "analysis_timestamp": "2026-12-05T14:30:21",
+  "readme_present": true,
+  "npm_install_hooks": {},
+  "supply_chain_audit": {
+    "total_findings": 0,
+    "high_severity_count": 0,
+    "medium_severity_count": 0,
+    "supply_chain_verdict": "CLEAN",
+    "findings": []
+  },
+  "prompt_injection_audit": {
+    "detected": false,
+    "total_attempts": 0,
+    "findings": []
+  },
+  "total_files_analyzed": 3,
+  "cross_file_analysis": [
+    {
+      "entrypoint": "twocaptcha\\__init__.py",
+      "involved_files": [
+        "twocaptcha\\__init__.py",
+        "twocaptcha\\api.py"
+      ],
+      "call_chain": [],
+      "stitched_sequence": [
+        "basic_file_reading",
+        "send_http_post",
+        "basic_file_reading",
+        "send_http_post",
+        "send_http_post",
+        "send_http_get"
+      ],
+      "matched_patterns": [
+        "standalone_file_reading"
+      ],
+      "verdict": "BENIGN",
+      "confidence": 0.95,
+      "decision_path": "FAISS + RAG Contextual Reasoning (gemini-3.5-flash-lite)",
+      "reasoning": "The target source code implements a documented API client for the 2captcha service (`2captcha-python`), utilizing HTTP POST and GET requests to interact with official endpoints (`in.php` and `res.php`) for solving captchas. It does not collect sensitive system or credential data during installation or execute unauthorized remote actions, aligning with benign documented API client usage."
+    }
+  ],
+  "package_verdict": "BENIGN",
+  "file_results": [
+    {
+      "file": "setup.py",
+      "triples": [
+        {
+          "line": 6,
+          "operation": "open",
+          "triple": [
+            "basic_file_reading",
+            "local_app_file",
+            "local_file_access"
+          ]
+        },
+        {
+          "line": 7,
+          "operation": "fh.read",
+          "triple": [
+            "basic_file_reading",
+            "local_app_file",
+            "local_file_access"
+          ]
+        },
+        {
+          "line": 11,
+          "operation": "open",
+          "triple": [
+            "basic_file_reading",
+            "local_app_file",
+            "local_file_access"
+          ]
+        },
+        {
+          "line": 12,
+          "operation": "f.read",
+          "triple": [
+            "basic_file_reading",
+            "local_app_file",
+            "local_file_access"
+          ]
+        }
+      ],
+      "sequence": [
+        "basic_file_reading",
+        "basic_file_reading",
+        "basic_file_reading",
+        "basic_file_reading"
+      ],
+      "matched_patterns": [
+        "standalone_file_reading"
+      ],
+      "verdict": "BENIGN",
+      "confidence": 0.99,
+      "decision_path": "FAISS + RAG Contextual Reasoning (gemini-3.5-flash-lite)",
+      "reasoning": "The provided setup.py script performs standard package configuration tasks, reading a local README file and parsing package version information from an internal source file. It contains no sensitive data collection, hardcoded external transmission of credentials, or malicious installation hooks, perfectly aligning with the benign package setup distinction rules."
+    },
+    {
+      "file": "twocaptcha\\__init__.py",
+      "actions": [],
+      "verdict": "BENIGN",
+      "decision_path": "No Sensitive APIs"
+    },
+    {
+      "file": "twocaptcha\\api.py",
+      "triples": [
+        {
+          "line": 49,
+          "operation": "open",
+          "triple": [
+            "basic_file_reading",
+            "local_app_file",
+            "local_file_access"
+          ]
+        },
+        {
+          "line": 50,
+          "operation": "requests.post",
+          "triple": [
+            "send_http_post",
+            "external_endpoint_url",
+            "external_data_submission"
+          ]
+        },
+        {
+          "line": 58,
+          "operation": "open",
+          "triple": [
+            "basic_file_reading",
+            "local_app_file",
+            "local_file_access"
+          ]
+        },
+        {
+          "line": 59,
+          "operation": "requests.post",
+          "triple": [
+            "send_http_post",
+            "external_endpoint_url",
+            "external_data_submission"
+          ]
+        },
+        {
+          "line": 64,
+          "operation": "requests.post",
+          "triple": [
+            "send_http_post",
+            "external_endpoint_url",
+            "external_data_submission"
+          ]
+        },
+        {
+          "line": 105,
+          "operation": "requests.get",
+          "triple": [
+            "send_http_get",
+            "external_endpoint_url",
+            "external_data_submission"
+          ]
+        }
+      ],
+      "sequence": [
+        "basic_file_reading",
+        "send_http_post",
+        "basic_file_reading",
+        "send_http_post",
+        "send_http_post",
+        "send_http_get"
+      ],
+      "matched_patterns": [
+        "standalone_file_reading"
+      ],
+      "verdict": "BENIGN",
+      "confidence": 0.95,
+      "decision_path": "FAISS + RAG Contextual Reasoning (gemini-3.5-flash-lite)",
+      "reasoning": "The source code is a documented API client for the 2captcha service (as indicated in the package README excerpt), handling captcha submission and result polling via standard HTTP requests to '2captcha.com'. It performs file reading solely to attach images/files as specified in API requests, with no credential harvesting, system fingerprinting, or installation-time exfiltration, thereby satisfying the benign criteria."
+    }
+  ]
+}

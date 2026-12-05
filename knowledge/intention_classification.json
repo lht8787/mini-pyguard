@@ -1,0 +1,13 @@
+{
+  "credential_harvesting": "Collecting secrets, tokens, or sensitive authentication material.",
+  "config_retrieval": "Reading non-sensitive runtime or environment configuration.",
+  "sensitive_file_access": "Reading or accessing sensitive system or credential files.",
+  "local_file_access": "Reading or writing standard local application files.",
+  "data_encoding_transformation": "Encoding, decoding, or formatting data (e.g., Base64, URL encoding, JSON).",
+  "request_preparation": "Constructing a network request object without yet transmitting it.",
+  "external_data_submission": "Sending data to an external HTTP endpoint.",
+  "local_service_communication": "Communicating with a local or loopback service.",
+  "data_exfiltration": "Transmitting sensitive credentials or system files to an external server.",
+  "remote_command_execution": "Establishing remote control or executing shell commands.",
+  "general_operation": "Standard utility operation without a specialized security intention."
+}
