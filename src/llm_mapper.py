@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from google import genai
 from google.genai import errors, types
@@ -12,6 +13,18 @@ from .taxonomy import (
     load_taxonomy,
     taxonomy_to_text,
 )
+
+
+def _extract_retry_delay(exc: Exception, attempt: int, is_rate_limit: bool) -> float:
+    """Parse retryDelay from Gemini 429 error payload, or fall back to safe backoff."""
+    msg = str(exc)
+    m = re.search(r"retry in\s+(\d+(?:\.\d+)?)s", msg, re.IGNORECASE)
+    if m:
+        return float(m.group(1)) + 1.5
+    m2 = re.search(r"retryDelay['\"]?\s*:\s*['\"](\d+)s", msg)
+    if m2:
+        return float(m2.group(1)) + 1.5
+    return (15.0 * attempt) if is_rate_limit else (3.0 * attempt)
 
 
 class GeminiBehaviorMapper:
@@ -75,9 +88,21 @@ class GeminiBehaviorMapper:
             "action": "execute_shell_command",
             "description": "Executes an external command or subprocess.",
         },
+        "subprocess.Popen": {
+            "action": "execute_shell_command",
+            "description": "Spawns an external subprocess command.",
+        },
+        "subprocess.check_output": {
+            "action": "execute_shell_command",
+            "description": "Executes a command and captures its output.",
+        },
         "os.system": {
             "action": "execute_shell_command",
             "description": "Executes a command string in a subshell.",
+        },
+        "os.popen": {
+            "action": "execute_shell_command",
+            "description": "Opens a pipe to or from a shell command.",
         },
         "socket.create_connection": {
             "action": "establish_tcp_connection",
@@ -238,7 +263,6 @@ class GeminiBehaviorMapper:
             valid_actions=self.valid_actions,
         )
 
-        # Ensure fallback action matches canonical taxonomy keys
         if grounded.get("hallucination_corrected"):
             act = grounded.get("action", "")
             if act not in self.action_to_category:
@@ -246,7 +270,6 @@ class GeminiBehaviorMapper:
                 if known and known["action"] in self.action_to_category:
                     grounded["action"] = known["action"]
                 else:
-                    # Fallback to closest matching canonical action by token overlap
                     tokens = set(act.lower().split("_"))
                     best = max(
                         self.valid_actions,
@@ -297,10 +320,9 @@ class GeminiBehaviorMapper:
         result.setdefault("hallucination_corrected", False)
         return result
 
-    def _call_gemini_with_retry(self, prompt: str, max_retries: int = 3):
-        """Call Gemini API with exponential backoff on transient 429/503 errors."""
+    def _call_gemini_with_retry(self, prompt: str, max_retries: int = 4):
+        """Call Gemini API with smart retryDelay parsing on 429/503 errors."""
         client = self._get_gemini_client()
-        delay = 2.0
 
         for attempt in range(1, max_retries + 1):
             try:
@@ -314,19 +336,23 @@ class GeminiBehaviorMapper:
                 )
             except errors.APIError as exc:
                 if exc.code in (429, 503) and attempt < max_retries:
+                    wait_s = _extract_retry_delay(exc, attempt, is_rate_limit=(exc.code == 429))
                     print(
-                        f"    [WARN] Gemini API {exc.code} (high demand). "
-                        f"Retrying in {delay:.0f}s (attempt {attempt}/{max_retries})..."
+                        f"    [WARN] Gemini API {exc.code}. "
+                        f"Waiting {wait_s:.1f}s (attempt {attempt}/{max_retries})..."
                     )
-                    time.sleep(delay)
-                    delay *= 2
+                    time.sleep(wait_s)
                     continue
                 raise
 
     def map_candidate(self, candidate, full_source: str = "") -> dict:
         known_mapping = self.KNOWN_API_MAPPINGS.get(candidate.operation)
 
-        if not self.force_llm and known_mapping is not None:
+        if (
+            not self.force_llm
+            and known_mapping is not None
+            and known_mapping["action"] in self.action_to_category
+        ):
             action = known_mapping["action"]
             category = self.action_to_category[action]
             obj, intention = self._infer_deterministic_object_intention(
@@ -345,13 +371,17 @@ class GeminiBehaviorMapper:
         prompt = self.build_prompt(candidate, full_source=full_source)
 
         try:
-            response = self._call_gemini_with_retry(prompt, max_retries=3)
+            response = self._call_gemini_with_retry(prompt, max_retries=4)
             result = self._parse_json_response(getattr(response, "text", ""))
             result["mapping_source"] = f"gemini ({GEMINI_MODEL})"
             result = self._apply_ast_grounding(candidate.operation, result)
             return self._validate_result(result)
         except errors.APIError as exc:
-            if known_mapping is not None and exc.code in (429, 503):
+            if (
+                known_mapping is not None
+                and known_mapping["action"] in self.action_to_category
+                and exc.code in (429, 503)
+            ):
                 print(
                     f"    [WARN] Gemini still unavailable ({exc.code}). "
                     "Falling back to deterministic triple rule."
@@ -368,6 +398,6 @@ class GeminiBehaviorMapper:
                     "intention": intention,
                     "description": known_mapping["description"],
                     "confidence": 0.90,
-                    "mapping_source": "deterministic_fallback (api_503)",
+                    "mapping_source": "deterministic_fallback (api_429_503)",
                 })
             raise

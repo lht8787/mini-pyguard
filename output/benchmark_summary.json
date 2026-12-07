@@ -1,0 +1,287 @@
+{
+  "total_evaluated": 39,
+  "errors": 0,
+  "TP": 15,
+  "TN": 19,
+  "FP": 0,
+  "FN": 5,
+  "accuracy": 87.18,
+  "precision": 100.0,
+  "recall": 75.0,
+  "f1_score": 85.71,
+  "details": [
+    {
+      "category": "Obfuscation/Benign",
+      "package": "002e12f445670b7a82db22a4fb9eb4d545d0f520",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Benign",
+      "package": "005454a11b0d055c2eb0edfdc2f9e547d183c59c",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Benign",
+      "package": "00e0c6562b03aaffb53544c8886132ad6552a50b",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Benign",
+      "package": "0103bc8555e95739b739aa66487b0e4e9dd2f0a0",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Benign",
+      "package": "0110cb17e869216201b5b16ea03ac8306af33a7f",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Benign",
+      "package": "012549a4ce5947c96fd5fbd62e2c833f3d5a5e7d",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Benign",
+      "package": "0148a111d3c3104df7bd381a9a041543a97260bd",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Benign",
+      "package": "01c10cc83fc297a3ce8cbda813a7481620968237",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Benign",
+      "package": "01d448470e1d4b9a1d6f1b788079968dbbb57365",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Benign",
+      "package": "02b37a6f965c2351abcd67284053108f22db63ed",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Evaluation/Benign",
+      "package": "webencodings",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Evaluation/Benign",
+      "package": "mnemonic",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Evaluation/Benign",
+      "package": "paho-mqtt",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Evaluation/Benign",
+      "package": "pytest-sugar",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Evaluation/Benign",
+      "package": "addict",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Evaluation/Benign",
+      "package": "a2wsgi",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Evaluation/Benign",
+      "package": "pytz-deprecation-shim",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Evaluation/Benign",
+      "package": "click-default-group-wheel",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Evaluation/Benign",
+      "package": "about-time",
+      "expected": "BENIGN",
+      "predicted": "BENIGN",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "008f15d3819d147bcd1e705879a2b53d9c13359f",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "0111d9b71e4cbaada1c90b167fd270c9a723d521",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "011bbb5c6814ca4f1a3752587d0c554ae64e30cf",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "0126face981d1841447510ee59ee6f70f2c4b318",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "019a0463bb0d4ef55fdd4462274a68cf57020b75",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "01bca208d2af4981d44b939b48e203d56b8de7de",
+      "expected": "MALICIOUS",
+      "predicted": "BENIGN",
+      "correct": false
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "01d48191d3a73f3aedce5edf48ae78856502a9f8",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "01e390532dedbe2ad9c7d96aeea68d6add5a8f64",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "024c54f5211331f748db339ca7c35fc6bf7a9138",
+      "expected": "MALICIOUS",
+      "predicted": "BENIGN",
+      "correct": false
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "02677c86aed30819336f60a71c1e6d74c339f76a",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "03301cf643755f0d198e2c17ef0717189497389e",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "0360504b45d3f3c1edb83331ddb51cd6794aa298",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "03d6fc45973f4b21605b044d864c42f1c5fc8fcf",
+      "expected": "MALICIOUS",
+      "predicted": "BENIGN",
+      "correct": false
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "04468dcf404fcc587d1f16444863b09003b7dcd8",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "047f81d74411c0007b7d311490b7a481972f4f73",
+      "expected": "MALICIOUS",
+      "predicted": "BENIGN",
+      "correct": false
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "04ffcda04bcaddf20cc80a015babda8321e54175",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "051fb5bef676fb6b6e61fe5647cdff33a2357e93",
+      "expected": "MALICIOUS",
+      "predicted": "BENIGN",
+      "correct": false
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "0545ec0db4ec21e9a33f25d70dc89819f6c1d62c",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "057ff23e4ebb5a3ab6ef9e93f22523856797999b",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    },
+    {
+      "category": "Obfuscation/Malware",
+      "package": "05a27b1240870a57f3a9aad0e7c667112996d433",
+      "expected": "MALICIOUS",
+      "predicted": "MALICIOUS",
+      "correct": true
+    }
+  ]
+}

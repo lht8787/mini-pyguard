@@ -9,7 +9,7 @@ from .ecosystem_adapter import evaluate_npm_hooks, get_ecosystem_rag_rules
 from .extractor import extract_candidates
 from .js_extractor import extract_js_candidates, inspect_npm_package_json
 from .llm_mapper import GeminiBehaviorMapper
-from .pattern_matcher import match_patterns
+from .pattern_matcher import detect_obfuscated_exec, match_patterns
 from .rag_verifier import KnowledgeDrivenVerifier
 from .supply_chain_auditor import audit_package_supply_chain
 
@@ -38,7 +38,8 @@ def collect_target_files(pkg_dir: Path, ecosystem: str, max_files: int = 10) -> 
     for path in pkg_dir.rglob(f"*{ext}"):
         if any(part in SKIP_DIRS for part in path.parts):
             continue
-        if path.stat().st_size > 40_000:
+        size_limit = 500_000 if path.name in PRIORITY_NAMES else 150_000
+        if path.stat().st_size > size_limit:
             continue
         found.append(path)
 
@@ -126,12 +127,45 @@ def analyze_package(
         rel_path = str(fpath.relative_to(pkg_dir))
         code = fpath.read_text(encoding="utf-8", errors="ignore")
 
+        # Fast-path static check for obfuscated dynamic execution (Fernet/Base64/zlib + exec)
+        obf_hits = detect_obfuscated_exec(code) if eco == "pypi" else []
+        
+        if obf_hits:
+            package_verdict = "MALICIOUS"
+            file_triples_map[rel_path] = []
+            file_results.append({
+                "file": rel_path,
+                "triples": [],
+                "sequence": obf_hits[0]["sequence"],
+                "matched_patterns": [h["name"] for h in obf_hits],
+                "verdict": "MALICIOUS",
+                "confidence": 1.0,
+                "decision_path": "Deterministic Obfuscated Exec Detection",
+                "reasoning": obf_hits[0]["description"],
+            })
+            print(f"  [MALICIOUS] {rel_path:<35} | Obfuscated Exec ({obf_hits[0]['name']})")
+            continue
+
         try:
             candidates = (
                 extract_js_candidates(code) if eco == "npm" else extract_candidates(code)
             )
         except SyntaxError:
-            print(f"  [SKIP] SyntaxError in {rel_path}")
+            if obf_hits:
+                package_verdict = "MALICIOUS"
+                file_results.append({
+                    "file": rel_path,
+                    "triples": [],
+                    "sequence": obf_hits[0]["sequence"],
+                    "matched_patterns": [h["name"] for h in obf_hits],
+                    "verdict": "MALICIOUS",
+                    "confidence": 1.0,
+                    "decision_path": "Deterministic Obfuscated Exec Detection",
+                    "reasoning": obf_hits[0]["description"],
+                })
+                print(f"  [MALICIOUS] {rel_path:<35} | Obfuscated Exec ({obf_hits[0]['name']})")
+            else:
+                print(f"  [SKIP] SyntaxError in {rel_path}")
             continue
 
         # Extension #2: AST / Comment Sanitization before LLM reasoning
@@ -151,7 +185,7 @@ def analyze_package(
                 f"docstrings={san_res['removed_docstrings']})"
             )
 
-        if not candidates:
+        if not candidates and not obf_hits:
             file_triples_map[rel_path] = []
             file_results.append({
                 "file": rel_path,
@@ -182,10 +216,10 @@ def analyze_package(
 
         file_triples_map[rel_path] = triples
 
-        matches = match_patterns(action_sequence)
+        matches = obf_hits + match_patterns(action_sequence)
         decision = verifier.verify_justifiable_matches(
             source_code=context_wrapper,
-            action_sequence=action_sequence,
+            action_sequence=action_sequence or (obf_hits[0]["sequence"] if obf_hits else []),
             matched_patterns=matches,
             ecosystem_rules=ecosystem_rules,
         )
