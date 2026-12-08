@@ -1,49 +1,91 @@
 {
   "ecosystem": "npm",
-  "description": "NPM-specific behavioral adapter to distinguish legitimate build/lifecycle hooks from supply-chain attacks.",
-  "benign_hook_patterns": [
-    {
-      "regex": "^(?:npx\\s+)?husky(?:\\s+install)?\\b",
-      "label": "Husky Git hooks setup"
-    },
-    {
-      "regex": "^(?:npx\\s+)?node-gyp\\s+(?:rebuild|configure|build)\\b",
-      "label": "Native C++ addon compilation (node-gyp)"
-    },
-    {
-      "regex": "^(?:npx\\s+)?(?:prebuild-install|node-pre-gyp)\\b",
-      "label": "Prebuilt native binary loader"
-    },
-    {
-      "regex": "^(?:npx\\s+)?(?:tsc|esbuild|rollup|webpack|vite\\s+build)\\b",
-      "label": "Standard JS/TS transpilation or bundling"
-    },
-    {
-      "regex": "^(?:npx\\s+)?(?:patch-package|prisma\\s+generate|opencollective(?:-postinstall)?)\\b",
-      "label": "Standard NPM package tooling"
-    }
+  "version": "2.0",
+  "lifecycle_hooks": [
+    "preinstall",
+    "install",
+    "postinstall",
+    "preuninstall",
+    "postuninstall",
+    "prepare",
+    "preprepare",
+    "prepublish"
+  ],
+  "benign_build_patterns": [
+    "^is-ci$",
+    "^(?:npx\\s+)?husky(?:\\s+install)?(?:\\s+[\\w\\-./]+)?$",
+    "^node-gyp\\s+(?:rebuild|configure|build)(?:\\s+[\\w\\-=/.]+)*$",
+    "^prebuild-install(?:\\s+[\\w\\-=/.@:]+)*$",
+    "^node-pre-gyp\\s+install(?:\\s+[\\w\\-=/.]+)*$",
+    "^(?:npx\\s+)?(?:tsc|tsup|rollup|vite|webpack|esbuild|swc|babel|ng-packagr|napi)\\b[^|;&`$()<>]*$",
+    "^(?:npx\\s+)?patch-package(?:\\s+[\\w\\-=/.]+)*$",
+    "^opencollective(?:-postinstall)?(?:\\s+[\\w\\-=/.]+)*$",
+    "^(?:npm|yarn|pnpm)\\s+run\\s+(?:build|compile|prepare|typecheck|lint|dist)(?:\\s+--[\\w\\-=]+)*$",
+    "^rimraf\\s+[\\w\\-./\\s]+$",
+    "^echo\\s+['\"][^$`|;&<>]+['\"]$",
+    "^true$|^exit\\s+0$"
+  ],
+  "js_audit_patterns": [
+    "^node\\s+(?:\\./)?[\\w\\-./]+\\.(?:m?c?js)(?:\\s+[\\w\\-=/.]+)*$",
+    "^node\\s+(?:\\./)?[\\w\\-./]+(?:\\s+[\\w\\-=/.]+)*$"
   ],
   "malicious_hook_patterns": [
     {
-      "regex": "(?:curl|wget)\\s+[^|]+\\|\\s*(?:sh|bash|node|python)",
-      "label": "Remote payload download-and-execute in lifecycle hook"
+      "pattern": "(?:curl|wget|fetch)\\s+[^\\n|]+\\|\\s*(?:sh|bash|zsh|ash|dash|node|python\\d*|perl)",
+      "reason": "Remote download-and-execute pipe in NPM lifecycle hook"
     },
     {
-      "regex": "node\\s+-e\\s+['\"].*(?:child_process|http|https|net\\.connect|\\.npmrc|process\\.env)",
-      "label": "Inline obfuscated Node.js execution in lifecycle hook"
+      "pattern": "(?:curl|wget)\\s+[^\\n]*(?:-d|--data|--data-binary|-F|--form|-T)\\s+[^\\n]*(?:env|npmrc|id_rsa|aws|passwd|shadow|token|secret|whoami|hostname|\\$\\()",
+      "reason": "Direct credential or host data exfiltration via curl/wget"
     },
     {
-      "regex": "(?:base64\\s+(?:-d|--decode)|powershell\\s+.*-enc|/dev/tcp/)",
-      "label": "Encoded shell or reverse shell in lifecycle hook"
+      "pattern": "(?:cat|head|tail|base64|tar)\\s+[^\\n]*(?:\\.npmrc|\\.ssh/id_rsa|\\.aws/credentials|/etc/passwd|/etc/shadow|\\.env)\\b",
+      "reason": "Sensitive credential file harvesting in NPM lifecycle hook"
     },
     {
-      "regex": "(?:\\.npmrc|\\.ssh|id_rsa|/etc/passwd).*?(?:curl|wget|nc|http)",
-      "label": "Direct credential file exfiltration in lifecycle hook"
+      "pattern": "\\b(?:nslookup|dig|host|ping)\\s+[^\\n]*(?:\\$\\(|`|\\$\\{?\\w+\\}?)",
+      "reason": "DNS/ICMP command-substitution exfiltration in NPM lifecycle hook"
+    },
+    {
+      "pattern": "\\bnode\\s+(?:-[ep]|--eval|--print)\\s+[^\\n]*(?:child_process|execSync|spawn|eval\\s*\\(|Function\\s*\\(|Buffer\\.from|process\\.env|https?\\.|fetch\\s*\\(|net\\.connect)",
+      "reason": "Malicious inline Node.js one-liner execution or credential exfiltration"
+    },
+    {
+      "pattern": "echo\\s+[^\\n|]+\\|\\s*base64\\s+(?:-d|--decode)\\s*\\|\\s*(?:sh|bash|node|python\\d*)",
+      "reason": "Base64-encoded command pipeline execution in NPM lifecycle hook"
+    },
+    {
+      "pattern": "/dev/tcp/\\d{1,3}(?:\\.\\d{1,3}){3}/\\d+|\\b(?:nc|ncat|netcat)\\s+[^\\n]*-e\\s+|\\bmkfifo\\b[^\\n]*\\bnc\\b",
+      "reason": "Reverse shell payload in NPM lifecycle hook"
+    },
+    {
+      "pattern": "\\b(?:python\\d*|perl|ruby|php)\\s+-(?:c|e|r)\\s+[^\\n]*(?:socket|subprocess|pty|urlopen|urllib|requests|exec|eval|base64)",
+      "reason": "Inline scripting interpreter payload in NPM lifecycle hook"
+    },
+    {
+      "pattern": "\\bpowershell(?:\\.exe)?\\b[^\\n]*(?:-enc|-encodedcommand|\\biex\\b|invoke-expression|downloadstring|\\birm\\b|\\biwr\\b)",
+      "reason": "Malicious PowerShell execution in NPM lifecycle hook"
+    },
+    {
+      "pattern": "\\b(?:certutil|bitsadmin|mshta|regsvr32|rundll32)\\b[^\\n]*(?:http://|https://|-urlcache|/transfer|\\.hta|\\.sct)",
+      "reason": "Windows LOLBin remote payload execution in NPM lifecycle hook"
+    },
+    {
+      "pattern": "\\b(?:npx|npm\\s+exec)\\b[^\\n]*(?:https?://|git\\+)",
+      "reason": "Remote untrusted package execution via npx/npm exec"
+    },
+    {
+      "pattern": "\\bchmod\\s+\\+x\\s+[^\\n;]+\\s*(?:&&|;)\\s*(?:\\./|/tmp/|/var/tmp/)",
+      "reason": "Chmod and execute bundled or dropped native binary"
+    },
+    {
+      "pattern": "(?:curl|wget)\\s+[^\\n]*(?:-o|-O)\\s+[^\\n;&]+\\s*(?:&&|;)\\s*(?:sh|bash|chmod|\\./|node)",
+      "reason": "Download-to-disk and execute payload in NPM lifecycle hook"
     }
   ],
   "rag_distinction_rules": [
-    "NPM ADAPTER RULE (Benign Env & Local Build): Reading standard Node.js runtime variables (NODE_ENV, CI, DEBUG, npm_lifecycle_event, npm_package_version) or reading local package.json/tsconfig.json during postinstall/prepare is a standard BENIGN build practice.",
-    "NPM ADAPTER RULE (Malicious Credential Theft): Reading sensitive NPM/cloud credentials (NPM_TOKEN, GITHUB_TOKEN, AWS_SECRET_ACCESS_KEY, ~/.npmrc) or running OS reconnaissance (whoami, hostname, uname via child_process) and sending them to an external URL is MALICIOUS.",
-    "NPM ADAPTER RULE (Lifecycle Hook Intent): Having a 'postinstall' or 'prepare' hook alone is NOT malicious; judge by whether the invoked script performs legitimate local setup/build tasks or covert external data exfiltration."
+    "NPM Benign Build Context: Reading NODE_ENV, CI, npm_package_version, or local package.json during prepare/postinstall to run standard build tools (husky, tsc, esbuild, node-gyp, prebuild-install, patch-package) is BENIGN.",
+    "NPM Credential Exfiltration: Accessing process.env.NPM_TOKEN, GITHUB_TOKEN, AWS_SECRET_ACCESS_KEY, ~/.npmrc, ~/.ssh/id_rsa, or ~/.aws/credentials and transmitting them to an external domain or DNS endpoint is MALICIOUS.",
+    "NPM Install-Time Execution: Decoding Base64/Buffer payloads into eval/Function, spawning hidden shells, or sending host/user/environment fingerprints to hardcoded remote endpoints during preinstall/postinstall is MALICIOUS."
   ]
 }

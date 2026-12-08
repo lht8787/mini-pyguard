@@ -8,8 +8,7 @@ try:
 except ImportError:
     tomllib = None
 
-
-# Top popular PyPI & NPM packages for lightweight typosquatting detection
+# Top popular PyPI & NPM packages for typosquatting & combosquatting checks
 POPULAR_PYPI = {
     "requests", "urllib3", "boto3", "numpy", "pandas", "scipy", "pillow",
     "colorama", "cryptography", "pyyaml", "flask", "django", "fastapi",
@@ -22,12 +21,28 @@ POPULAR_NPM = {
     "webpack", "typescript", "eslint", "dotenv", "uuid", "async", "bluebird",
 }
 
+# Known legitimate ecosystem packages that share a prefix/suffix with popular libraries
+KNOWN_LEGIT_PACKAGES = {
+    "requests-oauthlib", "requests-toolbelt", "requests-mock", "requests-cache",
+    "django-rest-framework", "flask-cors", "flask-sqlalchemy", "pytest-sugar",
+    "urllib3-secure-extra", "boto3-stubs", "pydantic-settings",
+}
+
+SUSPICIOUS_COMBO_AFFIXES = (
+    "-parser", "-helper", "-utils", "-util", "-client", "-sdk", "-api",
+    "-lib", "-core", "-extra", "-pro", "-dev", "-cli", "-tool",
+)
+
 DANGEROUS_EXTENSIONS = {
     ".sh", ".bash", ".zsh", ".bat", ".cmd", ".ps1", ".vbs",
     ".exe", ".dll", ".so", ".dylib", ".elf", ".scr", ".jar",
 }
 
+NATIVE_EXTENSION_WHITELIST = {".so", ".pyd", ".dylib"}
+STANDALONE_BINARY_EXTS = {".exe", ".dll", ".elf", ".scr"}
 TEXT_SCRIPT_EXTENSIONS = {".sh", ".bash", ".zsh", ".bat", ".cmd", ".ps1", ".vbs"}
+DOC_OR_TEST_DIRS = {"docs", "doc", "tests", "test", "examples"}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
 
 MAGIC_SIGNATURES = [
     (b"\x7fELF", "ELF binary executable/shared library"),
@@ -41,6 +56,7 @@ SCRIPT_MALICIOUS_PATTERNS = [
     (r"(?:curl|wget)\s+[^\n|]+\|\s*(?:sh|bash|python|perl)", "Remote download-and-execute pipe"),
     (r"/dev/tcp/\d{1,3}(?:\.\d{1,3}){3}/\d+", "Bash /dev/tcp reverse shell"),
     (r"powershell(?:\.exe)?[^\n]+(?:-enc|-encodedcommand|-e\s)", "Encoded PowerShell execution"),
+    (r"(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)[^\n|]+\|\s*(?:iex|invoke-expression)", "PowerShell remote download-and-execute"),
     (r"base64\s+(?:-d|--decode)\s*\|\s*(?:sh|bash)", "Base64 decoded shell execution"),
     (r"\b(?:nc|ncat|netcat)\s+[^\n]*-e\s+", "Netcat reverse shell"),
 ]
@@ -50,9 +66,17 @@ REMOTE_DEP_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-HIGH_VERSION_PATTERN = re.compile(r"^(?:99|999|9999)(?:\.\d+)+")
+PINNED_SAFE_GIT_PATTERN = re.compile(
+    r"git\+https://(?:github\.com|gitlab\.com)/[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+(?:\.git)?@[0-9a-f]{40}\b",
+    re.IGNORECASE,
+)
 
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
+OFFICIAL_REGISTRY_URL_PATTERN = re.compile(
+    r"https://(?:registry\.npmjs\.org|files\.pythonhosted\.org|pypi\.org)/",
+    re.IGNORECASE,
+)
+
+HIGH_VERSION_PATTERN = re.compile(r"^(?:99|999|9999)(?:\.\d+)+")
 
 
 def _levenshtein(a: str, b: str) -> int:
@@ -80,7 +104,7 @@ def _normalize_pkg_name(dep_spec: str) -> str:
 
 
 def _check_typosquatting(pkg_name: str, ecosystem: str) -> str | None:
-    if not pkg_name or len(pkg_name) < 4:
+    if not pkg_name or len(pkg_name) < 4 or pkg_name in KNOWN_LEGIT_PACKAGES:
         return None
     popular = POPULAR_NPM if ecosystem == "npm" else POPULAR_PYPI
     if pkg_name in popular:
@@ -91,9 +115,43 @@ def _check_typosquatting(pkg_name: str, ecosystem: str) -> str | None:
     return None
 
 
+def _check_combosquatting(pkg_name: str, ecosystem: str) -> str | None:
+    """Detect suspicious combosquatting like 'pyyaml-parser' while skipping known legit extensions."""
+    if not pkg_name or pkg_name in KNOWN_LEGIT_PACKAGES:
+        return None
+    popular = POPULAR_NPM if ecosystem == "npm" else POPULAR_PYPI
+    if pkg_name in popular:
+        return None
+    for legit in popular:
+        for affix in SUSPICIOUS_COMBO_AFFIXES:
+            if pkg_name == f"{legit}{affix}":
+                return legit
+    return None
+
+
+def _find_manifest(pkg_dir: Path, filename: str) -> Path | None:
+    """Find manifest at package root or 1 level inside extracted archive folder."""
+    direct = pkg_dir / filename
+    if direct.is_file():
+        return direct
+    for child in pkg_dir.iterdir():
+        if child.is_dir() and child.name not in SKIP_DIRS:
+            nested = child / filename
+            if nested.is_file():
+                return nested
+    return None
+
+
 def _extract_setup_py_metadata(setup_py: Path) -> dict:
     """Statically parse setup(...) kwargs from setup.py using AST without executing code."""
-    meta = {"name": "", "version": "", "install_requires": [], "dependency_links": []}
+    meta = {
+        "name": "",
+        "version": "",
+        "author": "",
+        "description": "",
+        "install_requires": [],
+        "dependency_links": [],
+    }
     try:
         tree = ast.parse(setup_py.read_text(encoding="utf-8", errors="ignore"))
     except SyntaxError:
@@ -112,7 +170,7 @@ def _extract_setup_py_metadata(setup_py: Path) -> dict:
             continue
 
         for kw in node.keywords:
-            if kw.arg in ("name", "version") and isinstance(kw.value, ast.Constant):
+            if kw.arg in ("name", "version", "author", "description") and isinstance(kw.value, ast.Constant):
                 meta[kw.arg] = str(kw.value.value)
             elif kw.arg in ("install_requires", "setup_requires", "dependency_links"):
                 if isinstance(kw.value, (ast.List, ast.Tuple, ast.Set)):
@@ -131,63 +189,73 @@ def _audit_dependencies_and_metadata(pkg_dir: Path, ecosystem: str) -> list[dict
     deps = []
     pkg_name = pkg_dir.name
     pkg_version = ""
+    pkg_author = ""
 
     # 1. Inspect setup.py (PyPI)
-    setup_py = pkg_dir / "setup.py"
-    if setup_py.exists():
+    setup_py = _find_manifest(pkg_dir, "setup.py")
+    if setup_py:
+        rel_setup = str(setup_py.relative_to(pkg_dir))
         meta = _extract_setup_py_metadata(setup_py)
         if meta["name"]:
             pkg_name = meta["name"]
         if meta["version"]:
             pkg_version = meta["version"]
+        if meta["author"]:
+            pkg_author = meta["author"]
         for dep in meta["install_requires"]:
-            deps.append(("setup.py", dep))
+            deps.append((rel_setup, dep))
         for link in meta["dependency_links"]:
             findings.append({
                 "category": "remote_repo_install",
                 "severity": "HIGH",
-                "file": "setup.py",
+                "file": rel_setup,
                 "evidence": f"dependency_links={link}",
                 "description": "Deprecated dependency_links used to pull code from an external remote source.",
             })
 
     # 2. Inspect pyproject.toml (PyPI)
-    pyproject = pkg_dir / "pyproject.toml"
-    if pyproject.exists() and tomllib is not None:
+    pyproject = _find_manifest(pkg_dir, "pyproject.toml")
+    if pyproject and tomllib is not None:
+        rel_pyp = str(pyproject.relative_to(pkg_dir))
         try:
             data = tomllib.loads(pyproject.read_text(encoding="utf-8", errors="ignore"))
             proj = data.get("project", {})
             pkg_name = proj.get("name", pkg_name)
             pkg_version = str(proj.get("version", pkg_version))
+            if proj.get("authors"):
+                pkg_author = str(proj["authors"])
             for dep in proj.get("dependencies", []):
-                deps.append(("pyproject.toml", dep))
+                deps.append((rel_pyp, dep))
         except Exception:
             pass
 
     # 3. Inspect requirements.txt (PyPI)
-    req_txt = pkg_dir / "requirements.txt"
-    if req_txt.exists():
+    req_txt = _find_manifest(pkg_dir, "requirements.txt")
+    if req_txt:
+        rel_req = str(req_txt.relative_to(pkg_dir))
         for line in req_txt.read_text(encoding="utf-8", errors="ignore").splitlines():
             clean = line.strip()
             if clean and not clean.startswith("#"):
-                deps.append(("requirements.txt", clean))
+                deps.append((rel_req, clean))
 
     # 4. Inspect package.json (NPM)
-    pkg_json = pkg_dir / "package.json"
-    if pkg_json.exists():
+    pkg_json = _find_manifest(pkg_dir, "package.json")
+    if pkg_json:
+        rel_pkg = str(pkg_json.relative_to(pkg_dir))
         raw = pkg_json.read_text(encoding="utf-8", errors="ignore").strip()
         if raw:
             try:
                 data = json.loads(raw)
                 pkg_name = data.get("name", pkg_name)
                 pkg_version = str(data.get("version", pkg_version))
+                pkg_author = str(data.get("author", pkg_author))
                 for section in ("dependencies", "optionalDependencies"):
                     for d_name, d_ver in data.get(section, {}).items():
-                        deps.append(("package.json", f"{d_name}@{d_ver}"))
+                        deps.append((rel_pkg, f"{d_name}@{d_ver}"))
             except json.JSONDecodeError:
                 pass
 
-    # Check package-level Dependency Confusion signals (abnormally high version like 99.99)
+    # Check Dependency Confusion (99.x / 999.x)
     if pkg_version and HIGH_VERSION_PATTERN.match(pkg_version.strip()):
         findings.append({
             "category": "dependency_confusion",
@@ -200,30 +268,54 @@ def _audit_dependencies_and_metadata(pkg_dir: Path, ecosystem: str) -> list[dict
             ),
         })
 
-    # Check package name itself for typosquatting
-    typo_pkg = _check_typosquatting(_normalize_pkg_name(pkg_name), ecosystem)
+    # Check package name for typosquatting (edit distance = 1 -> HIGH)
+    norm_pkg = _normalize_pkg_name(pkg_name)
+    typo_pkg = _check_typosquatting(norm_pkg, ecosystem)
     if typo_pkg:
         findings.append({
             "category": "dependency_confusion",
-            "severity": "MEDIUM",
+            "severity": "HIGH",
             "file": "package_metadata",
             "evidence": f"package '{pkg_name}' is 1 edit away from popular package '{typo_pkg}'",
-            "description": "Potential typosquatting package name mimicking a widely used library.",
+            "description": "High-confidence typosquatting package name mimicking a widely used library.",
+        })
+
+    # Check package name for suspicious combosquatting (e.g., pyyaml-parser with missing author -> HIGH)
+    combo_pkg = _check_combosquatting(norm_pkg, ecosystem)
+    if combo_pkg:
+        sev = "HIGH" if not pkg_author.strip() else "MEDIUM"
+        findings.append({
+            "category": "dependency_confusion",
+            "severity": sev,
+            "file": "package_metadata",
+            "evidence": f"package '{pkg_name}' combosquats popular package '{combo_pkg}' (author={pkg_author or 'empty'})",
+            "description": "Potential combosquatting package name appending a generic affix to a popular library.",
         })
 
     # Check each declared dependency
     for src_file, dep_spec in deps:
         if REMOTE_DEP_PATTERN.search(dep_spec):
-            findings.append({
-                "category": "remote_repo_install",
-                "severity": "HIGH",
-                "file": src_file,
-                "evidence": dep_spec,
-                "description": (
-                    "Direct remote repository or URL dependency bypasses official registry "
-                    "verification and enables runtime payload delivery."
-                ),
-            })
+            if OFFICIAL_REGISTRY_URL_PATTERN.search(dep_spec):
+                pass  # Official registry tarball URL
+            elif PINNED_SAFE_GIT_PATTERN.search(dep_spec):
+                findings.append({
+                    "category": "remote_repo_install",
+                    "severity": "MEDIUM",
+                    "file": src_file,
+                    "evidence": dep_spec,
+                    "description": "Commit-pinned HTTPS Git dependency (advisory; verify trusted repository).",
+                })
+            else:
+                findings.append({
+                    "category": "remote_repo_install",
+                    "severity": "HIGH",
+                    "file": src_file,
+                    "evidence": dep_spec,
+                    "description": (
+                        "Unpinned or unencrypted remote repository/URL dependency bypasses "
+                        "official registry verification and enables payload substitution."
+                    ),
+                })
 
         norm_dep = _normalize_pkg_name(dep_spec)
         typo_target = _check_typosquatting(norm_dep, ecosystem)
@@ -243,7 +335,7 @@ def _audit_dependencies_and_metadata(pkg_dir: Path, ecosystem: str) -> list[dict
 
 
 def _audit_non_python_payloads(pkg_dir: Path, ecosystem: str) -> list[dict]:
-    """Detect embedded binaries, shell scripts, and disguised executable payloads."""
+    """Detect malicious .pth hooks, embedded/disguised binaries, and risky scripts."""
     findings = []
     expected_code_exts = {".py", ".pyi"} if ecosystem == "pypi" else {".js", ".mjs", ".cjs", ".ts"}
 
@@ -255,29 +347,67 @@ def _audit_non_python_payloads(pkg_dir: Path, ecosystem: str) -> list[dict]:
 
         rel_path = str(path.relative_to(pkg_dir))
         suffix = path.suffix.lower()
+        in_doc_or_test = any(part.lower() in DOC_OR_TEST_DIRS for part in path.relative_to(pkg_dir).parts[:-1])
+
+        # 1. Malicious .pth auto-execution startup hook (e.g., LiteLLM-style incident)
+        if suffix == ".pth":
+            content = path.read_text(encoding="utf-8", errors="ignore")
+            for lineno, raw_line in enumerate(content.splitlines(), 1):
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if re.match(r"^import[\s\t]+", line) or re.search(r"\b(?:exec|eval|__import__)\s*\(", line):
+                    findings.append({
+                        "category": "malicious_pth_startup",
+                        "severity": "HIGH",
+                        "file": rel_path,
+                        "evidence": f"Line {lineno}: executable Python statement in .pth startup file",
+                        "description": (
+                            "Executable code inside a .pth file runs automatically every time "
+                            "the Python interpreter starts (site.py startup hook abuse)."
+                        ),
+                    })
+                    break
+            continue
 
         try:
             header = path.read_bytes()[:64]
         except OSError:
             continue
 
-        # 1. Magic-byte detection (catches both explicit and disguised binaries like fake .png/.dat)
+        # 2. Magic-byte detection (disguised media/assets like .wav/.png/.dat vs. legit C-extensions)
         for sig, desc in MAGIC_SIGNATURES:
             if header.startswith(sig):
-                is_disguised = suffix not in (".exe", ".dll", ".so", ".dylib", ".elf", ".pyd")
-                findings.append({
-                    "category": "non_python_payload",
-                    "severity": "HIGH",
-                    "file": rel_path,
-                    "evidence": f"Magic bytes {sig!r} ({desc})" + (" [DISGUISED EXTENSION]" if is_disguised else ""),
-                    "description": (
-                        "Embedded compiled binary detected inside package archive. "
-                        "Source-only code analyzers cannot inspect native binary payloads."
-                    ),
-                })
+                if suffix in NATIVE_EXTENSION_WHITELIST:
+                    findings.append({
+                        "category": "non_python_payload",
+                        "severity": "MEDIUM",
+                        "file": rel_path,
+                        "evidence": f"Compiled C-extension ({suffix}): {desc}",
+                        "description": "Legitimate-looking native extension binary; review source build provenance.",
+                    })
+                elif suffix in STANDALONE_BINARY_EXTS:
+                    findings.append({
+                        "category": "non_python_payload",
+                        "severity": "HIGH",
+                        "file": rel_path,
+                        "evidence": f"Standalone executable binary ({suffix}): {desc}",
+                        "description": "Standalone compiled executable bundled inside package archive.",
+                    })
+                else:
+                    findings.append({
+                        "category": "disguised_binary_payload",
+                        "severity": "HIGH",
+                        "file": rel_path,
+                        "evidence": f"Magic bytes {sig!r} ({desc}) [DISGUISED EXTENSION: {suffix or 'none'}]",
+                        "description": (
+                            "Disguised compiled binary hidden inside a non-executable asset/media file. "
+                            "Source-only code analyzers cannot inspect native binary payloads."
+                        ),
+                    })
                 break
 
-        # 2. Suspicious shell / PowerShell / batch scripts (or disguised shebang scripts)
+        # 3. Suspicious shell / PowerShell / batch scripts (or disguised shebang scripts)
         is_script = suffix in TEXT_SCRIPT_EXTENSIONS or (
             header.startswith(b"#!") and suffix not in expected_code_exts
         )
@@ -299,12 +429,13 @@ def _audit_non_python_payloads(pkg_dir: Path, ecosystem: str) -> list[dict]:
                     "description": "Embedded non-Python script contains high-risk remote execution or reverse shell command.",
                 })
             elif suffix in DANGEROUS_EXTENSIONS:
+                sev = "LOW" if in_doc_or_test else "MEDIUM"
                 findings.append({
                     "category": "non_python_payload",
-                    "severity": "MEDIUM",
+                    "severity": sev,
                     "file": rel_path,
-                    "evidence": f"Embedded script file ({suffix})",
-                    "description": "Non-Python executable script bundled inside package; requires manual review.",
+                    "evidence": f"Embedded script file ({suffix})" + (" [docs/tests]" if in_doc_or_test else ""),
+                    "description": "Non-Python script bundled inside package; lower risk inside docs/tests.",
                 })
 
     return findings
@@ -313,9 +444,10 @@ def _audit_non_python_payloads(pkg_dir: Path, ecosystem: str) -> list[dict]:
 def audit_package_supply_chain(pkg_dir: Path, ecosystem: str) -> dict:
     """
     Run full Supply-Chain Blind-Spot Audit (Extension #1 over PYGUARD Section 6.3 & 7):
-      - Dependency Confusion & Typosquatting
-      - Remote Repository Installation
-      - Embedded Non-Python / Binary / Script Payloads
+    - Dependency Confusion, Typosquatting & Combosquatting
+    - Remote Repository Installation (with commit-pinned HTTPS distinction)
+    - Malicious .pth Startup Hooks
+    - Embedded / Disguised Binary & Script Payloads
     """
     findings = []
     findings.extend(_audit_dependencies_and_metadata(pkg_dir, ecosystem))
@@ -323,11 +455,13 @@ def audit_package_supply_chain(pkg_dir: Path, ecosystem: str) -> dict:
 
     high_count = sum(1 for f in findings if f["severity"] == "HIGH")
     med_count = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low_count = sum(1 for f in findings if f["severity"] == "LOW")
 
     return {
         "total_findings": len(findings),
         "high_severity_count": high_count,
         "medium_severity_count": med_count,
+        "low_severity_count": low_count,
         "supply_chain_verdict": "MALICIOUS" if high_count > 0 else "CLEAN",
         "findings": findings,
     }
