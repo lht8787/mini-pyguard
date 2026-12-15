@@ -1,5 +1,27 @@
 import ast
 from pathlib import Path
+from typing import Any
+
+from .code_sanitizer import convert_py2_to_py3_light
+from .extractor import eval_const_expr
+
+SENSITIVE_ENV_KEYWORDS = ("TOKEN", "KEY", "SECRET", "PASS", "AWS", "CRED", "AUTH", "NPM_TOKEN", "GITHUB")
+SENSITIVE_FILE_KEYWORDS = (".ssh", ".aws", ".env", "id_rsa", "credentials", "cookies", "passwd", "shadow")
+TAINT_SINK_APIS = {
+    "requests.post", "requests.get", "urllib.request.urlopen", "urlopen",
+    "socket.socket.sendall", "socket.socket.send", "subprocess.Popen",
+    "subprocess.run", "subprocess.call", "os.system", "os.popen", "eval", "exec",
+}
+
+
+def _parse_python_tolerant(raw_code: str) -> ast.AST | None:
+    try:
+        return ast.parse(raw_code)
+    except SyntaxError:
+        try:
+            return ast.parse(convert_py2_to_py3_light(raw_code))
+        except SyntaxError:
+            return None
 
 
 def _build_module_index(pkg_dir: Path, target_files: list[Path]) -> tuple[dict[str, str], dict[str, str]]:
@@ -20,10 +42,8 @@ def _build_module_index(pkg_dir: Path, target_files: list[Path]) -> tuple[dict[s
         stem_parts = parts[:-1] + [Path(parts[-1]).stem]
 
         candidate_prefixes = [stem_parts]
-        # PEP 517 src/ layout (e.g., src/mypkg/mod.py -> mypkg.mod)
         if len(stem_parts) >= 2 and stem_parts[0] == "src":
             candidate_prefixes.append(stem_parts[1:])
-        # 1-level extracted archive directory wrapper (e.g., mypkg-1.0/mypkg/mod.py)
         if len(stem_parts) >= 2:
             candidate_prefixes.append(stem_parts[1:])
             if len(stem_parts) >= 3 and stem_parts[1] == "src":
@@ -59,7 +79,7 @@ def _resolve_relative_module(current_rel: str, current_mod: str, level: int, mod
 
 
 class _FileASTInfo:
-    """Function-scoped AST summary of a single Python file for inter-procedural stitching."""
+    """Function-scoped AST summary v3: constant propagation, obfuscated dynamic imports/getattr & taint."""
 
     def __init__(self, rel_path: str, mod_name: str, tree: ast.AST, triples: list[dict]):
         self.rel_path = rel_path
@@ -75,12 +95,14 @@ class _FileASTInfo:
         self.scope_triples: dict[str, list[dict]] = {"<module>": []}
         self.scope_events: dict[str, list[tuple[int, str, object]]] = {"<module>": []}
         self.var_types: dict[str, dict[str, tuple[str, str | None]]] = {"<module>": {}}
+        self.const_envs: dict[str, dict[str, Any]] = {"<module>": {}}
         self.cmdclass_targets: list[str] = []
+        self.scope_returns_source: dict[str, str] = {}
+        self.scope_sinks_param: dict[str, str] = {}
 
         self._parse()
 
     def _parse(self):
-        # 1. Index classes & functions with exact line ranges
         for node in self.tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 self.func_defs[node.name] = node
@@ -88,6 +110,7 @@ class _FileASTInfo:
                 self.scope_triples.setdefault(node.name, [])
                 self.scope_events.setdefault(node.name, [])
                 self.var_types.setdefault(node.name, {})
+                self.const_envs.setdefault(node.name, {})
             elif isinstance(node, ast.ClassDef):
                 self.class_defs[node.name] = node
                 for item in node.body:
@@ -98,8 +121,8 @@ class _FileASTInfo:
                         self.scope_triples.setdefault(qname, [])
                         self.scope_events.setdefault(qname, [])
                         self.var_types.setdefault(qname, {})
+                        self.const_envs.setdefault(qname, {})
 
-        # 2. Attribute each behavioral triple to its exact enclosing function/method (or <module>)
         for tr in self.triples:
             line = int(tr.get("line", 0) or 0)
             assigned_scope = "<module>"
@@ -110,14 +133,85 @@ class _FileASTInfo:
             self.scope_triples.setdefault(assigned_scope, []).append(tr)
             self.scope_events.setdefault(assigned_scope, []).append((line, "triple", tr))
 
-        # 3. Walk statements per scope in execution order
         self._walk_stmts(self.tree.body, "<module>")
         for scope_name, fnode in self.func_defs.items():
             self._walk_stmts(fnode.body, scope_name)
+            self._summarize_scope_taint(scope_name, fnode)
 
-        # Sort events chronologically by source line
         for scope_name in self.scope_events:
             self.scope_events[scope_name].sort(key=lambda e: e[0])
+
+    def _expand_api(self, name: str) -> str:
+        parts = name.split(".")
+        if parts and parts[0] in self.imports:
+            mod, sym = self.imports[parts[0]]
+            repl = f"{mod}.{sym}" if (mod and sym) else (mod or sym or parts[0])
+            parts[0] = repl
+        return ".".join(parts)
+
+    def _summarize_scope_taint(self, scope_name: str, fnode: ast.AST):
+        cenv = {**self.const_envs.get("<module>", {}), **self.const_envs.get(scope_name, {})}
+        params = {a.arg for a in getattr(fnode, "args", ast.arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[])).args}
+        params.discard("self")
+        tainted_locals: dict[str, str] = {}
+
+        for node in ast.walk(fnode):
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                vname = node.targets[0].id
+                if isinstance(node.value, ast.Call):
+                    chain = self._extract_attr_chain(node.value.func) or ""
+                    full_api = self._expand_api(chain)
+                    arg_vals = " ".join(str(eval_const_expr(a, cenv) or "") for a in node.value.args)
+                    if full_api in ("os.getenv", "os.environ.get") and any(k in arg_vals.upper() for k in SENSITIVE_ENV_KEYWORDS):
+                        tainted_locals[vname] = f"{full_api}({arg_vals.strip()})"
+                    elif full_api in ("open", "pathlib.Path.read_text") and any(k in arg_vals.lower() for k in SENSITIVE_FILE_KEYWORDS):
+                        tainted_locals[vname] = f"{full_api}({arg_vals.strip()})"
+                    else:
+                        used = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)}
+                        for u in used:
+                            if u in tainted_locals:
+                                tainted_locals[vname] = tainted_locals[u]
+                                break
+                            if u in params:
+                                params.add(vname)
+                                break
+                else:
+                    used = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)}
+                    for u in used:
+                        if u in tainted_locals:
+                            tainted_locals[vname] = tainted_locals[u]
+                            break
+                        if u in params:
+                            params.add(vname)
+                            break
+
+            if isinstance(node, ast.Call):
+                chain = self._extract_attr_chain(node.func) or ""
+                full_api = self._expand_api(chain)
+                if full_api in TAINT_SINK_APIS:
+                    used_args = {n.id for a in node.args for n in ast.walk(a) if isinstance(n, ast.Name)}
+                    for kw in node.keywords:
+                        used_args.update(n.id for n in ast.walk(kw.value) if isinstance(n, ast.Name))
+                    if used_args & params:
+                        self.scope_sinks_param[scope_name] = full_api
+
+            if isinstance(node, ast.Return) and node.value is not None:
+                if isinstance(node.value, ast.Call):
+                    chain = self._extract_attr_chain(node.value.func) or ""
+                    full_api = self._expand_api(chain)
+                    arg_vals = " ".join(str(eval_const_expr(a, cenv) or "") for a in node.value.args)
+                    if full_api in ("os.getenv", "os.environ.get") and any(k in arg_vals.upper() for k in SENSITIVE_ENV_KEYWORDS):
+                        self.scope_returns_source[scope_name] = f"{full_api}({arg_vals.strip()})"
+                    elif full_api in ("open", "pathlib.Path.read_text") and any(k in arg_vals.lower() for k in SENSITIVE_FILE_KEYWORDS):
+                        self.scope_returns_source[scope_name] = f"{full_api}({arg_vals.strip()})"
+                rnames = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)}
+                for rn in rnames:
+                    if rn in tainted_locals:
+                        self.scope_returns_source[scope_name] = tainted_locals[rn]
+                        break
+
+    def _scope_const_env(self, scope: str) -> dict[str, Any]:
+        return {**self.const_envs.get("<module>", {}), **self.const_envs.get(scope, {})}
 
     def _record_import(self, node: ast.stmt, scope: str):
         lineno = getattr(node, "lineno", 0)
@@ -156,8 +250,9 @@ class _FileASTInfo:
     def _walk_expr(self, expr: ast.AST, scope: str, lineno: int):
         if expr is None:
             return
+        cenv = self._scope_const_env(scope)
+
         if isinstance(expr, ast.Call):
-            # Evaluate arguments first (inner-to-outer call order)
             for arg in expr.args:
                 self._walk_expr(arg, scope, getattr(arg, "lineno", lineno))
             for kw in expr.keywords:
@@ -168,20 +263,37 @@ class _FileASTInfo:
                             self.scope_events[scope].append((lineno, "cmdclass", v.id))
                 self._walk_expr(kw.value, scope, getattr(kw.value, "lineno", lineno))
 
-            callee_chain = self._extract_attr_chain(expr.func)
-            if callee_chain in ("importlib.import_module", "import_module", "__import__"):
-                if expr.args and isinstance(expr.args[0], ast.Constant) and isinstance(expr.args[0].value, str):
-                    target_mod = expr.args[0].value
-                    self.dynamic_imports.append((scope, lineno, target_mod))
-                    self.scope_events[scope].append((lineno, "import_mod", target_mod))
-                    return
+            if isinstance(expr.func, ast.Call):
+                inner_callee = self._extract_attr_chain(expr.func.func)
+                if inner_callee == "getattr" and len(expr.func.args) >= 2:
+                    base_chain = self._extract_attr_chain(expr.func.args[0])
+                    attr_val = eval_const_expr(expr.func.args[1], cenv)
+                    if base_chain and isinstance(attr_val, str) and attr_val:
+                        self.scope_events[scope].append((lineno, "call", f"{base_chain}.{attr_val}"))
+                        return
 
-            # Chained instantiation call: Sender().dispatch(data)
             if isinstance(expr.func, ast.Attribute) and isinstance(expr.func.value, ast.Call):
                 inner_callee = self._extract_attr_chain(expr.func.value.func)
+                if inner_callee in ("importlib.import_module", "import_module", "__import__") and expr.func.value.args:
+                    mod_val = eval_const_expr(expr.func.value.args[0], cenv)
+                    if isinstance(mod_val, str) and mod_val:
+                        self.dynamic_imports.append((scope, lineno, mod_val))
+                        self.scope_events[scope].append((lineno, "import_mod", mod_val))
+                        self.scope_events[scope].append((lineno, "call", f"{mod_val}.{expr.func.attr}"))
+                        return
+
                 if inner_callee:
                     self.scope_events[scope].append((lineno, "call", f"{inner_callee}.{expr.func.attr}"))
                     return
+
+            callee_chain = self._extract_attr_chain(expr.func)
+            if callee_chain in ("importlib.import_module", "import_module", "__import__"):
+                if expr.args:
+                    target_mod = eval_const_expr(expr.args[0], cenv)
+                    if isinstance(target_mod, str) and target_mod:
+                        self.dynamic_imports.append((scope, lineno, target_mod))
+                        self.scope_events[scope].append((lineno, "import_mod", target_mod))
+                        return
 
             if callee_chain:
                 self.scope_events[scope].append((lineno, "call", callee_chain))
@@ -189,7 +301,6 @@ class _FileASTInfo:
                 self._walk_expr(expr.func, scope, lineno)
             return
 
-        # Track function references stored in collections (e.g., pipeline = [f1, f2])
         if isinstance(expr, (ast.List, ast.Tuple, ast.Set)):
             for elt in expr.elts:
                 if isinstance(elt, ast.Name):
@@ -223,18 +334,29 @@ class _FileASTInfo:
             elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 continue
             elif isinstance(stmt, ast.Assign):
+                cenv = self._scope_const_env(scope)
+                cval = eval_const_expr(stmt.value, cenv)
+                if cval is not None:
+                    for tgt in stmt.targets:
+                        if isinstance(tgt, ast.Name):
+                            self.const_envs.setdefault(scope, {})[tgt.id] = cval
+
                 if isinstance(stmt.value, ast.Call):
                     callee = self._extract_attr_chain(stmt.value.func)
-                    if callee in ("importlib.import_module", "import_module", "__import__"):
-                        if (
-                            stmt.value.args
-                            and isinstance(stmt.value.args[0], ast.Constant)
-                            and isinstance(stmt.value.args[0].value, str)
-                        ):
-                            t_mod = stmt.value.args[0].value
+                    if callee in ("importlib.import_module", "import_module", "__import__") and stmt.value.args:
+                        t_mod = eval_const_expr(stmt.value.args[0], cenv)
+                        if isinstance(t_mod, str) and t_mod:
                             for tgt in stmt.targets:
                                 if isinstance(tgt, ast.Name):
                                     self.imports[tgt.id] = (t_mod, None)
+                    elif callee == "getattr" and len(stmt.value.args) >= 2:
+                        base_chain = self._extract_attr_chain(stmt.value.args[0])
+                        attr_val = eval_const_expr(stmt.value.args[1], cenv)
+                        if base_chain and isinstance(attr_val, str) and attr_val:
+                            t_mod = self.imports[base_chain][0] if base_chain in self.imports else base_chain
+                            for tgt in stmt.targets:
+                                if isinstance(tgt, ast.Name):
+                                    self.imports[tgt.id] = (t_mod, attr_val)
                     elif callee:
                         for tgt in stmt.targets:
                             if isinstance(tgt, ast.Name):
@@ -265,6 +387,77 @@ class _FileASTInfo:
                 self._walk_expr(stmt, scope, lineno)
 
 
+def collect_reachable_python_files(pkg_dir: Path, max_fallback: int = 20) -> tuple[list[Path], int]:
+    """
+    Entry-Point Reachability Pruning (Ext #3 v3):
+    BFS from setup.py / pre_install.py / __init__.py / __main__.py so decoy file floods
+    cannot evict real execution targets. Returns (reachable_files, pruned_decoy_count).
+    """
+    skip = {".git", "node_modules", "__pycache__", ".venv", "venv", "tests", "test", "docs"}
+    all_py = sorted(
+        p for p in pkg_dir.rglob("*.py")
+        if p.is_file() and not any(part in skip for part in p.relative_to(pkg_dir).parts)
+    )
+    if not all_py:
+        return [], 0
+
+    mod_to_rel, rel_to_mod = _build_module_index(pkg_dir, all_py)
+    rel_to_path = {str(p.relative_to(pkg_dir)): p for p in all_py}
+
+    infos: dict[str, _FileASTInfo] = {}
+    for p in all_py:
+        rel = str(p.relative_to(pkg_dir))
+        tree = _parse_python_tolerant(p.read_text(encoding="utf-8", errors="ignore"))
+        if tree is not None:
+            infos[rel] = _FileASTInfo(rel, rel_to_mod.get(rel, p.stem), tree, [])
+
+    entry_names = {"setup.py", "pre_install.py", "__init__.py", "__main__.py"}
+    seeds = [str(p.relative_to(pkg_dir)) for p in all_py if p.name in entry_names]
+    if not seeds:
+        return all_py[:max_fallback], max(0, len(all_py) - max_fallback)
+
+    def resolve_m(mstr: str) -> str | None:
+        if mstr in mod_to_rel:
+            return mod_to_rel[mstr]
+        for k, v in mod_to_rel.items():
+            if k.endswith(f".{mstr}"):
+                return v
+        return None
+
+    visited: list[str] = []
+    seen: set[str] = set()
+    queue = list(seeds)
+    while queue:
+        cur = queue.pop(0)
+        if cur in seen or cur not in rel_to_path:
+            continue
+        seen.add(cur)
+        visited.append(cur)
+        info = infos.get(cur)
+        if not info:
+            continue
+        cand_mods: list[str] = []
+        for m, sym in info.imports.values():
+            if m:
+                cand_mods.append(m)
+            if m and sym:
+                cand_mods.append(f"{m}.{sym}")
+        cand_mods.extend(info.star_imports)
+        cand_mods.extend(m for _, _, m in info.dynamic_imports)
+
+        for cm in cand_mods:
+            parts = cm.split(".")
+            for i in range(len(parts), 0, -1):
+                hit = resolve_m(".".join(parts[:i]))
+                if hit and hit not in seen:
+                    queue.append(hit)
+                    break
+
+    reachable_paths = [rel_to_path[r] for r in visited]
+    pruned = max(0, len(all_py) - len(reachable_paths))
+    return reachable_paths, pruned
+
+
 def build_cross_file_flows(
     pkg_dir: Path,
     target_files: list[Path],
@@ -272,27 +465,25 @@ def build_cross_file_flows(
     file_sanitized_code_map: dict[str, str],
 ) -> list[dict]:
     """
-    Extension #3: Inter-Procedural Cross-File Call Graph & Action Stitcher.
-    Reuses Stage 2 behavioral triples without extra LLM calls, while keeping
-    sanitized source code for Stage 4 RAG verification.
+    Extension #3 v3: Inter-Procedural Cross-File Call Graph, Constant Propagation,
+    Dynamic Reflection Stitching & Source-to-Sink Taint Flows.
     """
     mod_to_rel, rel_to_mod = _build_module_index(pkg_dir, target_files)
     file_infos: dict[str, _FileASTInfo] = {}
 
     for fpath in target_files:
         rel_path = str(fpath.relative_to(pkg_dir))
-        # Parse raw source first so AST line ranges align 100% with extractor cand.line
         tree = None
         try:
             raw_code = fpath.read_text(encoding="utf-8", errors="ignore")
-            tree = ast.parse(raw_code)
-        except (OSError, SyntaxError):
+            tree = _parse_python_tolerant(raw_code)
+        except OSError:
+            tree = None
+
+        if tree is None:
             san_code = file_sanitized_code_map.get(rel_path)
             if san_code:
-                try:
-                    tree = ast.parse(san_code)
-                except SyntaxError:
-                    tree = None
+                tree = _parse_python_tolerant(san_code)
 
         if tree is None:
             continue
@@ -313,7 +504,6 @@ def build_cross_file_flows(
         return None
 
     def resolve_symbol_in_file(rel: str, symbol: str, depth: int = 0) -> tuple[str, str] | None:
-        """Resolve a function/class inside target file, following barrel __init__.py re-exports."""
         if depth > 4 or rel not in file_infos:
             return None
         info = file_infos[rel]
@@ -346,11 +536,9 @@ def build_cross_file_flows(
         info = file_infos[caller_rel]
         parts = expr_name.split(".")
 
-        # 1. Local function
         if len(parts) == 1 and parts[0] in info.func_defs:
             return [(caller_rel, parts[0], f"{caller_rel}:{parts[0]}()")]
 
-        # 2. Local class instantiation or self.method
         if len(parts) == 1 and parts[0] in info.class_defs:
             init_q = f"{parts[0]}.__init__"
             if init_q in info.func_defs:
@@ -363,13 +551,11 @@ def build_cross_file_flows(
             if qname in info.func_defs:
                 return [(caller_rel, qname, f"{caller_rel}:{qname}()")]
 
-        # 3. Local instance variable bound to a class: c = Collector(); c.grab()
         var_map = {**info.var_types.get("<module>", {}), **info.var_types.get(caller_scope, {})}
         if len(parts) == 2 and parts[0] in var_map:
             cls_expr = var_map[parts[0]][0]
             return resolve_call(caller_rel, caller_scope, f"{cls_expr}.{parts[1]}")
 
-        # 4. Direct imported symbol (from pkg.a import grab [as g])
         if len(parts) == 1 and parts[0] in info.imports:
             t_mod, t_sym = info.imports[parts[0]]
             if t_sym:
@@ -386,7 +572,6 @@ def build_cross_file_flows(
                         return [(t_rel, t_sc, f"{t_rel}:{t_sc}()")]
             return []
 
-        # 5. Star-imported symbol
         if len(parts) == 1:
             for smod in info.star_imports:
                 srel = resolve_mod(smod)
@@ -396,7 +581,6 @@ def build_cross_file_flows(
                         t_rel, t_sc = found
                         return [(t_rel, t_sc, f"{t_rel}:{t_sc}()")]
 
-        # 6. Dotted call (mod.func, pkg.mod.func, ImportedClass.method)
         if len(parts) >= 2:
             for split_i in range(len(parts) - 1, 0, -1):
                 prefix = ".".join(parts[:split_i])
@@ -440,6 +624,13 @@ def build_cross_file_flows(
                             if found:
                                 return [(found[0], found[1], f"{found[0]}:{found[1]}()")]
 
+            mod_prefix = ".".join(parts[:-1])
+            mod_rel = resolve_mod(mod_prefix)
+            if mod_rel:
+                found = resolve_symbol_in_file(mod_rel, parts[-1])
+                if found:
+                    return [(found[0], found[1], f"{found[0]}:{found[1]}()")]
+
             if len(parts) == 2 and f"{parts[0]}.{parts[1]}" in info.func_defs:
                 q = f"{parts[0]}.{parts[1]}"
                 return [(caller_rel, q, f"{caller_rel}:{q}()")]
@@ -454,6 +645,8 @@ def build_cross_file_flows(
         stitched_actions: list[str],
         involved_files: list[str],
         call_chain: list[str],
+        taint_sources: list[tuple[str, str]],
+        taint_sinks: list[tuple[str, str]],
     ):
         state = (rel, scope)
         if state in active_stack or rel not in file_infos:
@@ -463,6 +656,11 @@ def build_cross_file_flows(
 
         if rel not in involved_files:
             involved_files.append(rel)
+
+        if scope in info.scope_returns_source:
+            taint_sources.append((f"{rel}:{scope}", info.scope_returns_source[scope]))
+        if scope in info.scope_sinks_param:
+            taint_sinks.append((f"{rel}:{scope}", info.scope_sinks_param[scope]))
 
         for _lineno, kind, data in info.scope_events.get(scope, []):
             if kind == "triple":
@@ -475,7 +673,7 @@ def build_cross_file_flows(
                     if file_infos[target_rel].scope_events.get("<module>"):
                         execute_scope(
                             target_rel, "<module>", active_stack, imported_modules_done,
-                            stitched_actions, involved_files, call_chain,
+                            stitched_actions, involved_files, call_chain, taint_sources, taint_sinks,
                         )
 
             elif kind == "cmdclass":
@@ -487,7 +685,7 @@ def build_cross_file_flows(
                             call_chain.append(f"{rel} -> cmdclass:{qname}()")
                             execute_scope(
                                 rel, qname, active_stack, imported_modules_done,
-                                stitched_actions, involved_files, call_chain,
+                                stitched_actions, involved_files, call_chain, taint_sources, taint_sinks,
                             )
 
             elif kind in ("call", "ref"):
@@ -499,7 +697,7 @@ def build_cross_file_flows(
                             call_chain.append(edge)
                     execute_scope(
                         t_rel, t_scope, active_stack, imported_modules_done,
-                        stitched_actions, involved_files, call_chain,
+                        stitched_actions, involved_files, call_chain, taint_sources, taint_sinks,
                     )
 
         active_stack.remove(state)
@@ -530,12 +728,14 @@ def build_cross_file_flows(
         stitched_actions: list[str] = []
         involved_files: list[str] = []
         call_chain: list[str] = []
+        taint_sources: list[tuple[str, str]] = []
+        taint_sinks: list[tuple[str, str]] = []
         imported_done: set[str] = {entry_rel}
         active_stack: set[tuple[str, str]] = set()
 
         execute_scope(
             entry_rel, "<module>", active_stack, imported_done,
-            stitched_actions, involved_files, call_chain,
+            stitched_actions, involved_files, call_chain, taint_sources, taint_sinks,
         )
 
         contributing_files = []
@@ -545,15 +745,20 @@ def build_cross_file_flows(
             elif any(f in edge for edge in call_chain) or bool(file_infos[f].scope_triples.get("<module>")):
                 contributing_files.append(f)
 
-        if len(contributing_files) < 2 or not stitched_actions:
+        taint_pairs = [
+            {"source_scope": s_sc, "source": s_api, "sink_scope": k_sc, "sink": k_api}
+            for s_sc, s_api in taint_sources
+            for k_sc, k_api in taint_sinks
+        ]
+
+        if len(contributing_files) < 2 or (not stitched_actions and not taint_pairs):
             continue
 
-        sig = (tuple(contributing_files), tuple(stitched_actions))
+        sig = (tuple(contributing_files), tuple(stitched_actions), len(taint_pairs) > 0)
         if sig in seen_signatures:
             continue
         seen_signatures.add(sig)
 
-        # Always assemble stitched_source from SANITIZED code to preserve Extension #2
         stitched_parts = []
         for rel in contributing_files:
             src = file_sanitized_code_map.get(rel, "")
@@ -565,6 +770,8 @@ def build_cross_file_flows(
             "call_chain": call_chain,
             "stitched_sequence": stitched_actions,
             "stitched_source": "\n\n".join(stitched_parts),
+            "taint_flows": taint_pairs,
+            "has_taint_flow": len(taint_pairs) > 0,
         })
 
     return flows

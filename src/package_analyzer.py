@@ -73,7 +73,7 @@ def analyze_package(
     # Extension #4: Ecosystem-Specific Adapter (NPM lifecycle hooks & RAG rules)
     ecosystem_rules = get_ecosystem_rag_rules(eco)
     npm_hook_audit = (
-        evaluate_npm_hooks(npm_meta.get("install_hooks", {}))
+        evaluate_npm_hooks(npm_meta.get("install_hooks", {}), pkg_dir=pkg_dir)
         if (eco == "npm" and npm_meta)
         else None
     )
