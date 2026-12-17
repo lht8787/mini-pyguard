@@ -268,6 +268,31 @@ class AliasAwareVisitor(ast.NodeVisitor):
 
         return None, None
 
+    def visit_Subscript(self, node: ast.Subscript):
+        """Capture sensitive dict-style accesses like os.environ['COMPUTERNAME']."""
+        self.generic_visit(node)
+        chain = _attr_chain(node.value)
+        if chain:
+            parts = chain.split(".")
+            if parts[0] in self.aliases:
+                parts[0] = self.aliases[parts[0]]
+            resolved = ".".join(parts)
+            if resolved == "os.environ":
+                self._order_counter += 1
+                line_number = getattr(node, "lineno", 1)
+                col_offset = getattr(node, "col_offset", 0)
+                self.candidates.append(
+                    CandidateOperation(
+                        operation="os.environ",
+                        raw_call="os.environ",
+                        code=ast.unparse(node),
+                        line=line_number,
+                        col=col_offset,
+                        exec_order=self._order_counter,
+                        context=self._extract_context(line_number),
+                    )
+                )
+
     def _extract_context(self, line_number: int) -> str:
         start = max(0, line_number - 4)
         end = min(len(self.lines), line_number + 4)
@@ -334,6 +359,55 @@ def is_interesting_call(call_name: str) -> bool:
     return False
 
 
+
+_FALLBACK_API_PATTERNS = [
+    (r"\bos\.environ\s*\[[^\]]+\]", "os.environ"),
+    (r"\b(?:os\.getenv|os\.environ\.get)\s*\(", "os.getenv"),
+    (r"\bos\.(?:system|popen)\s*\(", "os.system"),
+    (r"\bsubprocess\.(?:Popen|run|call|check_output|check_call)\s*\(", "subprocess.Popen"),
+    (r"\bbase64\.(?:b64decode|b64encode)\s*\(", "base64.b64decode"),
+    (r"\burllib\.request\.urlopen\s*\(", "urllib.request.urlopen"),
+    (r"\burllib\.request\.Request\s*\(", "urllib.request.Request"),
+    (r"\brequests\.(?:post|get|put|request)\s*\(", "requests.post"),
+    (r"\bsocket\.(?:socket|create_connection)\s*\(", "socket.socket"),
+    (r"\b(?:exec|eval|__import__)\s*\(", "exec"),
+]
+
+
+def _extract_candidates_fallback(source_code: str) -> list[CandidateOperation]:
+    """Regex/line-based fallback when obfuscated/broken Python causes SyntaxError."""
+    import re as _re
+    lines = source_code.splitlines()
+    candidates: list[CandidateOperation] = []
+    order = 0
+    for lineno, line in enumerate(lines, 1):
+        code_part = line.split("#", 1)[0]
+        if not code_part.strip():
+            continue
+        for pat, default_op in _FALLBACK_API_PATTERNS:
+            for m in _re.finditer(pat, code_part):
+                raw_txt = m.group(0).rstrip("(").strip()
+                op = raw_txt if raw_txt.startswith(("os.", "subprocess.", "base64.", "urllib.", "requests.", "socket.")) else default_op
+                if op.startswith("os.environ["):
+                    op = "os.environ"
+                order += 1
+                start = max(0, lineno - 4)
+                end = min(len(lines), lineno + 4)
+                candidates.append(
+                    CandidateOperation(
+                        operation=op,
+                        raw_call=raw_txt,
+                        code=code_part.strip()[:200],
+                        line=lineno,
+                        col=m.start(),
+                        exec_order=order,
+                        context="\n".join(lines[start:end]),
+                    )
+                )
+    candidates.sort(key=lambda c: (c.line, c.col))
+    return candidates
+
+
 def extract_candidates(source_code: str) -> list[CandidateOperation]:
     """
     Extract candidate API calls in true execution order with alias resolution,
@@ -347,7 +421,7 @@ def extract_candidates(source_code: str) -> list[CandidateOperation]:
             tree = ast.parse(converted)
             source_code = converted
         except SyntaxError:
-            return []
+            return _extract_candidates_fallback(source_code)
 
     visitor = AliasAwareVisitor(source_code)
     visitor.visit(tree)

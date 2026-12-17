@@ -79,6 +79,19 @@ def analyze_package(
     )
 
     target_files = collect_target_files(pkg_dir, eco, max_files=max_files)
+    if eco == "pypi":
+        existing_set = set(target_files)
+        extra_suspicious = []
+        for pf in sorted(pkg_dir.rglob("*.py")):
+            if pf in existing_set or any(part in SKIP_DIRS for part in pf.relative_to(pkg_dir).parts):
+                continue
+            try:
+                txt = pf.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if any(tok in txt for tok in ("b64decode", "Fernet", "__pyarmor__", "pyarmor_runtime")):
+                extra_suspicious.append(pf)
+        target_files.extend(extra_suspicious[:3])
 
     mapper = GeminiBehaviorMapper(force_llm=force_llm)
     verifier = KnowledgeDrivenVerifier()

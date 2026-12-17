@@ -496,10 +496,10 @@ def build_cross_file_flows(
         )
 
     def resolve_mod(mod_str: str) -> str | None:
-        if mod_str in mod_to_rel:
+        if mod_str in mod_to_rel and mod_to_rel[mod_str] in file_infos:
             return mod_to_rel[mod_str]
         for m, r in mod_to_rel.items():
-            if m.endswith(f".{mod_str}"):
+            if m.endswith(f".{mod_str}") and r in file_infos:
                 return r
         return None
 
@@ -668,7 +668,7 @@ def build_cross_file_flows(
 
             elif kind == "import_mod":
                 target_rel = resolve_mod(str(data))
-                if target_rel and target_rel != rel and target_rel not in imported_modules_done:
+                if target_rel and target_rel != rel and target_rel not in imported_modules_done and target_rel in file_infos:
                     imported_modules_done.add(target_rel)
                     if file_infos[target_rel].scope_events.get("<module>"):
                         execute_scope(

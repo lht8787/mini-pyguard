@@ -46,6 +46,13 @@ def is_subsequence(pattern, sequence):
     return position == len(pattern)
 
 
+OBFUSCATED_EXEC_RULES.append((
+    "obfuscated_pyarmor_exec",
+    re.compile(r"(?:pyarmor_runtime\s*\(\s*\).*?__pyarmor__\s*\(|__pyarmor__\s*\([^)]*(?:PYARMOR|\\x50\\x59\\x41\\x52\\x4d\\x4f\\x52))", re.DOTALL),
+    "PyArmor-encrypted Python bytecode payload hiding runtime behavior from static AST inspection.",
+))
+
+
 def detect_obfuscated_exec(source_code: str) -> list[dict]:
     """Detect high-confidence obfuscated dynamic execution patterns statically."""
     hits = []
