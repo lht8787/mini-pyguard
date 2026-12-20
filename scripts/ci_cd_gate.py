@@ -111,7 +111,7 @@ def scan_single_package(pkg_dir: Path) -> tuple[str, float, str]:
     try:
         proc = subprocess.run(
             [sys.executable, "-u", "-m", "src.main", "--package", str(pkg_dir)],
-            cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace",
+            cwd=str(ROOT),
             env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"},
             timeout=180,
         )
@@ -120,7 +120,7 @@ def scan_single_package(pkg_dir: Path) -> tuple[str, float, str]:
     elapsed = time.perf_counter() - t0
     report_file = ROOT / "output" / f"{pkg_dir.name}_analysis_result.json"
     if proc.returncode != 0 or not report_file.is_file():
-        err_tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:]
+        err_tail = []
         return "ERROR", elapsed, f"Scanner failed (exit={proc.returncode}): {err_tail[0][:120] if err_tail else ''}"
 
     data = json.loads(report_file.read_text(encoding="utf-8"))
