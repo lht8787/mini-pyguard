@@ -2,5 +2,7 @@
   "name": "demo-payment-frontend",
   "version": "1.0.0",
   "private": true,
-  "dependencies": {}
+  "dependencies": {
+    "npm-benign-build-demo": "^1.0.0"
+  }
 }
