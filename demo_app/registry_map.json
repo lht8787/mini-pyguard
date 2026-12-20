@@ -1,0 +1,50 @@
+{
+  "2captcha-python": {
+    "ecosystem": "pypi",
+    "path": "real_packages/2captcha_python-1.5.1",
+    "tag": "Core Benign #1",
+    "feature": "Dual FAISS 3072d + RAG + README (0 FP trên thư viện PyPI thật)"
+  },
+  "npm-benign-build-demo": {
+    "ecosystem": "npm",
+    "path": "real_packages/npm-benign-build-demo",
+    "tag": "Core Benign #2",
+    "feature": "Đa hệ sinh thái NPM — nhận diện hook build sạch (husky/tsc)"
+  },
+  "paquete-malicioso": {
+    "ecosystem": "pypi",
+    "path": "real_packages/paquete-malicioso-99.99.99",
+    "tag": "Core Malicious #1",
+    "feature": "AST + Chuẩn hóa 3 chiều + PrefixSpan/RAG (mã độc PyPI thật)"
+  },
+  "pyarmor-demo-pkg": {
+    "ecosystem": "pypi",
+    "path": "real_packages/pyarmor-demo-pkg",
+    "tag": "Core Malicious #2",
+    "feature": "Chặn tĩnh mã hóa bytecode PyArmor (Deterministic < 1s, 0 API)"
+  },
+  "blindspot-demo-pkg": {
+    "ecosystem": "pypi",
+    "path": "real_packages/blindspot-demo-pkg",
+    "tag": "Ext #1: Supply-Chain v3",
+    "feature": "Bắt điểm mù ngoài Python (99.x, .pth tự chạy, nhị phân ngụy trang)"
+  },
+  "prompt-injection-demo": {
+    "ecosystem": "pypi",
+    "path": "real_packages/prompt-injection-demo",
+    "tag": "Ext #2: Sanitizer & CaMeL v3",
+    "feature": "Gọt bẫy Prompt Injection trong README/code — AI không bị thao túng"
+  },
+  "split-payload-demo": {
+    "ecosystem": "pypi",
+    "path": "real_packages/split-payload-demo",
+    "tag": "Ext #3: Cross-File Taint v3",
+    "feature": "Ghép luồng mã độc xé nhỏ qua 4 tệp (Call Graph + Taint Flow)"
+  },
+  "npm-malicious-demo": {
+    "ecosystem": "npm",
+    "path": "real_packages/npm-malicious-demo",
+    "tag": "Ext #4: NPM Adapter v3",
+    "feature": "Bóc tách hook postinstall NPM đánh cắp token & JS Extractor"
+  }
+}

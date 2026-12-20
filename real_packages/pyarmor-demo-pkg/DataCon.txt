@@ -1,0 +1,2 @@
+Create_Time: 2025-05-25 17:11:09.173876
+Description: This malicious package was collected from pypi.org for research purposes.

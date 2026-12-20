@@ -1,0 +1,95 @@
+name: Mini-PYGUARD v3 CI/CD Security Gate
+
+on:
+  pull_request:
+    paths:
+      - "demo_app/requirements.txt"
+      - "demo_app/package.json"
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "Chạy mô phỏng nhanh trên Runner (pass = 2 gói sạch | block = 2 độc lõi + 5 lớp phòng thủ)"
+        required: true
+        default: "block"
+        type: choice
+        options:
+          - pass
+          - block
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  pyguard-security-gate:
+    name: "Job 1: Mini-PYGUARD v3 Security Gate"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full history for git diff)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Mini-PYGUARD v3 dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Mini-PYGUARD v3 Diff Gate (Safe No-Exec Scan)
+        id: gate
+        continue-on-error: true
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PYTHONIOENCODING: utf-8
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python scripts/ci_cd_gate.py --diff-base "origin/${{ github.base_ref }}"
+          else
+            python scripts/ci_cd_gate.py --scenario "${{ github.event.inputs.scenario }}"
+          fi
+
+      - name: Upload Security Gate Artifacts (Markdown + JSON)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pyguard-v3-ci-report
+          path: |
+            output/ci_cd_pr_report.md
+            output/ci_cd_gate_result.json
+
+      - name: Comment Security Report on Pull Request
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.existsSync('output/ci_cd_pr_report.md')
+              ? fs.readFileSync('output/ci_cd_pr_report.md', 'utf8')
+              : 'Mini-PYGUARD v3 finished without generating a report.';
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body
+            });
+
+      - name: Enforce Security Gate (Fail Job on MALICIOUS)
+        if: steps.gate.outcome == 'failure'
+        run: |
+          echo "::error::Mini-PYGUARD v3 BLOCKED this PR! Malicious package(s) detected before install/build."
+          exit 1
+
+  build-and-test:
+    name: "Job 2: Build & Test demo_app (Chỉ chạy khi Gate XANH)"
+    needs: pyguard-security-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run demo_app smoke test
+        run: python demo_app/app.py
