@@ -1,2 +1,4 @@
 # Python dependencies for demo-payment-api
 # Mọi thư viện mới thêm vào đây sẽ được Mini-PYGUARD v3 quét trước khi merge
+
+2captcha-python==1.5.1
