@@ -16,6 +16,10 @@ on:
           - pass
           - block
 
+concurrency:
+  group: pyguard-gemini-api
+  cancel-in-progress: false
+
 permissions:
   contents: read
   pull-requests: write
@@ -24,6 +28,7 @@ jobs:
   pyguard-security-gate:
     name: "Job 1: Mini-PYGUARD v3 Security Gate"
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository (full history for git diff)
         uses: actions/checkout@v4
@@ -44,11 +49,12 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PYTHONIOENCODING: utf-8
+          PYTHONUNBUFFERED: "1"
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            python scripts/ci_cd_gate.py --diff-base "origin/${{ github.base_ref }}"
+            python -u scripts/ci_cd_gate.py --diff-base "origin/${{ github.base_ref }}"
           else
-            python scripts/ci_cd_gate.py --scenario "${{ github.event.inputs.scenario }}"
+            python -u scripts/ci_cd_gate.py --scenario "${{ github.event.inputs.scenario }}"
           fi
 
       - name: Upload Security Gate Artifacts (Markdown + JSON)
