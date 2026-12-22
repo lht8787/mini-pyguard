@@ -1,14 +1,14 @@
 {
-  "total_evaluated": 39,
-  "errors": 0,
-  "TP": 15,
-  "TN": 19,
+  "total_evaluated": 34,
+  "errors": 5,
+  "TP": 14,
+  "TN": 17,
   "FP": 0,
-  "FN": 5,
-  "accuracy": 87.18,
+  "FN": 3,
+  "accuracy": 91.18,
   "precision": 100.0,
-  "recall": 75.0,
-  "f1_score": 85.71,
+  "recall": 82.35,
+  "f1_score": 90.32,
   "details": [
     {
       "category": "Obfuscation/Benign",
@@ -56,8 +56,8 @@
       "category": "Obfuscation/Benign",
       "package": "0148a111d3c3104df7bd381a9a041543a97260bd",
       "expected": "BENIGN",
-      "predicted": "BENIGN",
-      "correct": true
+      "predicted": "ERROR",
+      "error": "'src\\\\wheel\\\\_metadata.py'"
     },
     {
       "category": "Obfuscation/Benign",
@@ -77,8 +77,8 @@
       "category": "Obfuscation/Benign",
       "package": "02b37a6f965c2351abcd67284053108f22db63ed",
       "expected": "BENIGN",
-      "predicted": "BENIGN",
-      "correct": true
+      "predicted": "ERROR",
+      "error": "'ryqicokgvgxg9pbt\\\\adapters.py'"
     },
     {
       "category": "Evaluation/Benign",
@@ -182,15 +182,15 @@
       "category": "Obfuscation/Malware",
       "package": "01bca208d2af4981d44b939b48e203d56b8de7de",
       "expected": "MALICIOUS",
-      "predicted": "BENIGN",
-      "correct": false
+      "predicted": "ERROR",
+      "error": "'src\\\\easyhttprequest\\\\auth.py'"
     },
     {
       "category": "Obfuscation/Malware",
       "package": "01d48191d3a73f3aedce5edf48ae78856502a9f8",
       "expected": "MALICIOUS",
-      "predicted": "MALICIOUS",
-      "correct": true
+      "predicted": "ERROR",
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
     },
     {
       "category": "Obfuscation/Malware",
@@ -231,8 +231,8 @@
       "category": "Obfuscation/Malware",
       "package": "03d6fc45973f4b21605b044d864c42f1c5fc8fcf",
       "expected": "MALICIOUS",
-      "predicted": "BENIGN",
-      "correct": false
+      "predicted": "ERROR",
+      "error": "'nrz3ip9iy094ontn\\\\auth.py'"
     },
     {
       "category": "Obfuscation/Malware",

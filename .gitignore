@@ -13,3 +13,12 @@ __pycache__/
 Thumbs.db
 
 test_suites/
+
+# Local benchmark archives & scan logs
+_paper_obf/
+benchmark_packages/
+real_packages/benchmark_extra_11/
+output/*_analysis_result.json
+output/ci_cd_gate_result.json
+output/ci_cd_pr_report.md
+scripts/inspect_paper_malware.py
